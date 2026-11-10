@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Official Certificate of Dog Responsibility - Take Yuki's Care</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="cert-page-body">
+    <div class="cert-actions-bar no-print">
+        <a href="/" class="pixel-btn">⬅ BACK TO YUKI'S ROOM</a>
+        <button onclick="window.print()" class="pixel-btn gold-btn">🖨️ PRINT / SAVE AS PDF FOR PARENTS</button>
+    </div>
+
+    <div class="certificate-frame">
+        <div class="certificate-inner">
+            <div class="cert-seal">🐾 OFFICIAL 100-DAY SEAL OF RESPONSIBILITY 🐾</div>
+            <h1>CERTIFICATE OF DOG CARE RESPONSIBILITY</h1>
+            <p class="cert-subtitle">PROUDLY PRESENTED BY TAKE YUKI'S CARE TO:</p>
+
+            <div class="recipient-name">{{ player.child_name }}</div>
+
+            <div class="cert-sprite-showcase">
+                <img src="/assets/Idle/rotations/south-west.png" alt="Yuki" class="cert-dog-img">
+                <img src="/assets/Idle/rotations/south.png" alt="Yuki" class="cert-dog-img">
+                <img src="/assets/Idle/rotations/south-east.png" alt="Yuki" class="cert-dog-img">
+            </div>
+
+            <div class="cert-letter-to-parents">
+                <h3>DEAR PARENTS AND GUARDIANS,</h3>
+                <p>
+                    This official document certifies that <strong>{{ player.child_name }}</strong> has successfully completed the rigorous <strong>100-Day Real-Time Care Challenge</strong> in <em>Take Yuki's Care</em> without missing a single day.
+                </p>
+                <p>
+                    Unlike temporary excitement that fades after a few days, completing this <strong>{{ player.streak }}-day streak</strong> required genuine daily discipline, punctuality, and active dedication across three essential pillars of pet ownership:
+                </p>
+                <ul>
+                    <li><strong>Consistent Nutrition:</strong> Fed Yuki 3 times every day while strictly respecting a 4-hour minimum digestion cooldown and never exceeding 8 hours between meals (300 total scheduled meals completed).</li>
+                    <li><strong>Immediate Hygiene &amp; Sanitation:</strong> Monitored and cleaned 3 daily urination events (10:00 AM, 3:00 PM, 7:00 PM) and 1 daily defecation event (1:00 PM) within 30 minutes of occurrence (400 total cleanings completed on time).</li>
+                    <li><strong>Active Daily Exercise:</strong> Dedicated 15 full minutes of continuous interactive attention every single day to walk Yuki, responding to active prompts every 5 seconds (1,500 total minutes / 25 hours of active walking commitment).</li>
+                </ul>
+                <p>
+                    By sustaining this routine for <strong>100 consecutive days</strong>, <strong>{{ player.child_name }}</strong> has demonstrated the maturity, patience, and long-term reliability required to care for a real dog every day—not just in the beginning!
+                </p>
+            </div>
+
+            <div class="cert-signatures">
+                <div class="sig-block">
+                    <div class="sig-line">Yuki the Pomeranian 🐾</div>
+                    <span>Virtual Pet Supervisor</span>
+                </div>
+                <div class="sig-block">
+                    <div class="sig-line">{{ issue_date }}</div>
+                    <span>Date of Completion ({{ player.streak }} Days)</span>
+                </div>
+                <div class="sig-block">
+                    <div class="sig-line">_______________________</div>
+                    <span>Parent / Guardian Approval Signature</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
