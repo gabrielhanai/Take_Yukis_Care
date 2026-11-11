@@ -1,44 +1,36 @@
-// Take Yuki's Care - Frontend Engine (CS50x Final Project)
-
-// ==========================================
-// 1. CONSTANTS & GLOBAL STATE
-// ==========================================
 const DIRECTIONS = ["south", "south-east", "east", "north-east", "north", "north-west", "west", "south-west"];
 const WALK_KEYS = ["A", "S", "D", "W", "Q", "E", "R", "F", "J", "K", "L", "U", "I", "O", "P", "Z", "X", "C", "V", "B", "N", "M"];
 
 const YUKI_SHORT_PHRASES = [
-    "Woof! Let's play together!",
-    "I love my cozy room!",
-    "Are we going for a walk today?",
-    "My fur is super fluffy today!",
-    "You are the best caretaker!",
-    "Don't forget my 3 daily meals!",
-    "Being responsible is fun!",
-    "Tail wagging at maximum speed!",
-    "I'm a good Pomeranian, right?",
-    "Thank you for taking care of me!"
+    "Ready when you are.",
+    "The rug is clean and comfortable.",
+    "Is it time for our 15-minute walk?",
+    "Remember: three meals spaced through the day.",
+    "Steady routines build real trust.",
+    "Checking the clock keeps our streak safe.",
+    "Let's keep the room tidy today.",
+    "Paws ready for the sidewalk.",
+    "Thanks for staying on schedule.",
+    "One day at a time toward 100."
 ];
 
 const WASTE_POSITIONS = {
     pee_10: { top: "68%", left: "24%" },
     poop_13: { top: "72%", left: "73%" },
-    pee_15: { top: "36%", left: "26%" },
-    pee_19: { top: "38%", left: "75%" }
+    pee_15: { top: "38%", left: "26%" },
+    pee_19: { top: "40%", left: "75%" }
 };
 
-// Sprite & Animation State
 let spriteMetadata = null;
 let currentDirection = "south";
 let isWalkingAnimation = false;
 let currentFrameIndex = 0;
 
-// Speech & UI Modal State
 let speechHideTimeout = null;
 let phraseIndex = 0;
 let guideManuallyOpened = false;
 let playerWelcomedState = false;
 
-// Real-Time Synced Clock & Tasks State
 let serverClockSeconds = null;
 let localCooldownSeconds = 0;
 let localStarvationSeconds = null;
@@ -46,7 +38,6 @@ let localFeedCount = 0;
 let localActiveWastes = [];
 let localScheduleStatus = [];
 
-// Walk Minigame State
 let walkModeActive = false;
 let walkPausedByFail = false;
 let currentTargetKey = "W";
@@ -55,9 +46,6 @@ let keyTimerInterval = null;
 let walkSecondAccumulator = 0;
 let totalWalkSecondsToday = 0;
 
-// ==========================================
-// 2. HELPER UTILITIES
-// ==========================================
 const $ = (id) => document.getElementById(id);
 
 const postJSON = async (url, body = {}) => {
@@ -88,9 +76,6 @@ function formatSecondsMS(totalSec) {
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-// ==========================================
-// 3. SPRITE ANIMATION & ROOM WANDERING
-// ==========================================
 async function loadMetadata() {
     try {
         const res = await fetch("/assets/metadata.json");
@@ -131,7 +116,7 @@ function startRoomWandering() {
         if (Math.random() < 0.55) {
             currentDirection = DIRECTIONS[Math.floor(Math.random() * DIRECTIONS.length)];
             isWalkingAnimation = true;
-            wrapper.style.top = `${40 + Math.floor(Math.random() * 32)}%`;
+            wrapper.style.top = `${42 + Math.floor(Math.random() * 30)}%`;
             wrapper.style.left = `${28 + Math.floor(Math.random() * 44)}%`;
 
             setTimeout(() => {
@@ -144,16 +129,13 @@ function startRoomWandering() {
     }, 3000);
 }
 
-// ==========================================
-// 4. SPEECH BUBBLE SYSTEM
-// ==========================================
 function getDirtyWarningMessage(activeWastes) {
     const hasPee = activeWastes.some(w => w.waste_type === "pee");
     const hasPoop = activeWastes.some(w => w.waste_type === "poop");
-    if (hasPee && hasPoop) return "There is pee and poop on the floor! Please clean it!";
+    if (hasPee && hasPoop) return "Pee and poop on the floor. Clean before time runs out.";
     return hasPoop
-        ? "There is poop on the floor! Please clean it!"
-        : "There is pee on the floor! Please clean it!";
+        ? "Poop on the floor. Clean it within 30 minutes."
+        : "Pee on the floor. Clean it within 30 minutes.";
 }
 
 function setSpeech(text, isPersistentDirty = false) {
@@ -181,7 +163,7 @@ function setSpeech(text, isPersistentDirty = false) {
 }
 
 function startSpeechCycle() {
-    setSpeech("Woof! Let's prove you are responsible!");
+    setSpeech("Ready for today's routine.");
     setInterval(() => {
         if (localActiveWastes.length > 0) {
             setSpeech(getDirtyWarningMessage(localActiveWastes), true);
@@ -192,9 +174,6 @@ function startSpeechCycle() {
     }, 45000);
 }
 
-// ==========================================
-// 5. TIMERS, STATE FETCHING & UI RENDERING
-// ==========================================
 function startLocalClockTicker() {
     setInterval(() => {
         if (serverClockSeconds !== null) {
@@ -231,10 +210,10 @@ function startLocalClockTicker() {
 function renderFeedingTimers() {
     $("cooldown-timer").textContent = localCooldownSeconds > 0
         ? formatSecondsHMS(localCooldownSeconds)
-        : (localFeedCount >= 3 ? "Done!" : "Ready!");
+        : (localFeedCount >= 3 ? "Complete" : "Ready");
 
     const starvEl = $("starvation-timer");
-    if (localFeedCount >= 3) starvEl.textContent = "Complete!";
+    if (localFeedCount >= 3) starvEl.textContent = "Complete";
     else if (localStarvationSeconds !== null) starvEl.textContent = formatSecondsHMS(localStarvationSeconds);
     else starvEl.textContent = "08:00:00 (After 1st)";
 }
@@ -255,7 +234,6 @@ function renderState(data) {
     $("caretaker-name").textContent = data.player.child_name;
     playerWelcomedState = data.player.welcomed;
 
-    // Welcome & Guide Modal
     const welcomeModal = $("welcome-modal");
     const closeGuideBtn = $("btn-close-guide");
     const acceptBtn = $("btn-accept-mission");
@@ -264,13 +242,12 @@ function renderState(data) {
         welcomeModal.classList.remove("hidden");
         closeGuideBtn.classList.toggle("hidden", !playerWelcomedState);
         acceptBtn.textContent = playerWelcomedState
-            ? "SAVE NAME & CLOSE GUIDE"
-            : "I ACCEPT THE 100-DAY CHALLENGE!";
+            ? "SAVE NAME & CLOSE HANDBOOK"
+            : "START 100-DAY COMMITMENT";
     } else {
         welcomeModal.classList.add("hidden");
     }
 
-    // Streak Broken Modal
     const alertModal = $("streak-alert-modal");
     if (data.player.streak_broken_reason) {
         $("streak-broken-text").textContent = data.player.streak_broken_reason;
@@ -279,21 +256,19 @@ function renderState(data) {
         alertModal.classList.add("hidden");
     }
 
-    // Certificate Progress
     const certBtn = $("cert-btn");
     $("streak-progress-fill").style.width = `${Math.min(100, data.player.streak)}%`;
 
     if (data.player.certificate_unlocked) {
         certBtn.classList.remove("hidden");
         $("cert-hint-text").innerHTML =
-            "<strong>CONGRATULATIONS!</strong> You completed 100 days! Click the gold button at the top to open your Official Certificate!";
+            "<strong>100 DAYS VERIFIED.</strong> Open your Certificate in the top bar to print for your parents.";
     } else {
         certBtn.classList.add("hidden");
         $("cert-hint-text").textContent =
-            `${100 - data.player.streak} more days of full care needed to unlock your Official Parent Proof Certificate!`;
+            `${100 - data.player.streak} consecutive days remaining to unlock your Parent Verification Certificate.`;
     }
 
-    // Feeding Section
     localFeedCount = data.daily.feed_count;
     localCooldownSeconds = data.daily.cooldown_seconds_left || 0;
     localStarvationSeconds = data.daily.starvation_seconds_left;
@@ -307,7 +282,6 @@ function renderState(data) {
     $("btn-feed").disabled = !data.daily.can_feed;
     renderFeedingTimers();
 
-    // Hygiene & Waste Section
     localActiveWastes = data.active_wastes || [];
     localScheduleStatus = data.schedule_status || [];
 
@@ -319,12 +293,11 @@ function renderState(data) {
 
     if (localActiveWastes.length > 0) {
         setSpeech(getDirtyWarningMessage(localActiveWastes), true);
-        if (!walkModeActive) $("yuki-mood").textContent = "Mood: Waiting for cleaning!";
+        if (!walkModeActive) $("yuki-mood").textContent = "Status: Floor Needs Cleaning";
     } else if (!walkModeActive) {
-        $("yuki-mood").textContent = "Mood: Happy & Fluffy";
+        $("yuki-mood").textContent = "Status: Calm & Clean";
     }
 
-    // Walk Section
     if (!walkModeActive || data.daily.walk_seconds === 0 || data.daily.walk_seconds >= 900) {
         totalWalkSecondsToday = data.daily.walk_seconds;
     }
@@ -350,10 +323,10 @@ function renderActiveWastesOnFloor(activeWastes) {
         item.innerHTML = `
             <img src="${isPoop ? "/assets/dogpoop.png" : "/assets/dogpee.png"}" alt="${isPoop ? "Dog Poop" : "Dog Pee"}" class="waste-sprite-img">
             <span class="waste-timer-tag ${isExpired ? "expired-tag" : ""}">
-                ${isExpired ? "❌ Too late! (00:00)" : `Clean in ${timeStr}`}
+                ${isExpired ? "EXPIRED (00:00)" : `CLEAN: ${timeStr}`}
             </span>
         `;
-        item.title = "Click to clean!";
+        item.title = "Click to clean";
         item.addEventListener("click", () => cleanWaste(w.id));
         layer.appendChild(item);
     });
@@ -370,12 +343,12 @@ function renderWasteSchedule(schedule) {
         const li = document.createElement("li");
         li.className = "schedule-item";
         const labelType = item.waste_type === "poop" ? "Poop" : "Pee";
-        let statusHTML = "⏳ Later";
+        let statusHTML = "Scheduled";
 
-        if (item.cleaned && item.failed) statusHTML = `<span class="status-too-late">❌ Cleaned too late</span>`;
-        else if (item.cleaned) statusHTML = "✅ Cleaned";
-        else if (item.failed) statusHTML = `<span class="status-too-late">❌ Missed (&gt;30m)</span>`;
-        else if (item.is_spawned) statusHTML = `Dirty (${formatSecondsMS(item.seconds_left)})`;
+        if (item.cleaned && item.failed) statusHTML = `<span class="status-too-late">Late</span>`;
+        else if (item.cleaned) statusHTML = "Cleaned";
+        else if (item.failed) statusHTML = `<span class="status-too-late">Missed</span>`;
+        else if (item.is_spawned) statusHTML = `Active (${formatSecondsMS(item.seconds_left)})`;
 
         li.innerHTML = `<span>${item.time_label} ${labelType}</span><strong>${statusHTML}</strong>`;
         list.appendChild(li);
@@ -404,20 +377,17 @@ async function cleanWaste(wasteId = null) {
     if (data.ok) {
         await fetchGameState();
         if (data.cleaned_late) {
-            setSpeech("❌ Cleaned too late! It won't count for today's streak.", false);
-            $("yuki-mood").textContent = "Mood: Cleaned too late ❌";
+            setSpeech("Cleaned after 30 minutes. Today's streak cannot count this.", false);
+            $("yuki-mood").textContent = "Status: Cleaned Late";
         } else if (localActiveWastes.length === 0) {
-            setSpeech("Sparkling clean! Thank you for cleaning on time!", false);
-            $("yuki-mood").textContent = "Mood: Happy & Clean!";
+            setSpeech("Floor is clean. Right on schedule.", false);
+            $("yuki-mood").textContent = "Status: Calm & Clean";
         }
     } else if (data.error) {
         setSpeech(data.error, false);
     }
 }
 
-// ==========================================
-// 6. 15-MINUTE INTERACTIVE WALK MINIGAME
-// ==========================================
 function startWalkMinigame() {
     walkModeActive = true;
     walkPausedByFail = false;
@@ -428,7 +398,8 @@ function startWalkMinigame() {
     $("food-bowl").classList.add("hidden");
     $("waste-layer").innerHTML = "";
 
-    $("location-title").textContent = "Walking mode";
+    $("location-title").textContent = "SIDEWALK ROUTE";
+    $("yuki-mood").textContent = "Status: Walking";
     $("walk-overlay").classList.remove("hidden");
     $("walk-fail-box").classList.add("hidden");
     $("key-prompt-box").classList.remove("hidden");
@@ -439,7 +410,7 @@ function startWalkMinigame() {
 
     currentDirection = "east";
     isWalkingAnimation = true;
-    if (localActiveWastes.length === 0) setSpeech("Walking right! Press the keys within 5s!", false);
+    if (localActiveWastes.length === 0) setSpeech("Keep pace by pressing each key within 5s.", false);
     pickNewWalkKey();
 
     clearInterval(keyTimerInterval);
@@ -484,7 +455,7 @@ function tickWalkMinigame() {
     }
 
     if (totalWalkSecondsToday >= 900 && localActiveWastes.length === 0) {
-        setSpeech("Woof! We completed our 15-minute walk for today!", false);
+        setSpeech("15-minute walk completed for today.", false);
     }
 
     if (keyTimeLeft <= 0) triggerWalkTooSlow();
@@ -497,7 +468,7 @@ function triggerWalkTooSlow() {
     $("stage-area").classList.remove("walking-active");
 
     if (localActiveWastes.length === 0) {
-        setSpeech("Puff... puff... You were too slow! I got tired!", false);
+        setSpeech("Paused. Press Resume Walk when you are ready.", false);
     }
     $("key-prompt-box").classList.add("hidden");
     $("walk-fail-box").classList.remove("hidden");
@@ -510,7 +481,7 @@ function resumeWalkAfterFail() {
     $("key-prompt-box").classList.remove("hidden");
 
     if (localActiveWastes.length === 0) {
-        setSpeech("Let's keep walking right! Stay focused!", false);
+        setSpeech("Back in motion. Watch the next key.", false);
     }
     pickNewWalkKey();
 }
@@ -530,18 +501,15 @@ async function stopWalkMinigame() {
     $("food-bowl").classList.remove("hidden");
 
     const wrapper = $("yuki-wrapper");
-    wrapper.style.top = "54%";
+    wrapper.style.top = "56%";
     wrapper.style.left = "50%";
 
-    $("location-title").textContent = "YUKI'S COZY ROOM";
+    $("location-title").textContent = "YUKI'S ROOM";
     $("walk-overlay").classList.add("hidden");
-    if (localActiveWastes.length === 0) setSpeech("Back in my cozy room!", false);
+    if (localActiveWastes.length === 0) setSpeech("Back indoors.", false);
     await fetchGameState();
 }
 
-// ==========================================
-// 7. UI EVENT BINDINGS & INITIALIZATION
-// ==========================================
 function bindUIEvents() {
     $("btn-open-guide").addEventListener("click", () => {
         guideManuallyOpened = true;
@@ -552,7 +520,7 @@ function bindUIEvents() {
         $("welcome-modal").classList.remove("hidden");
         if (playerWelcomedState) {
             $("btn-close-guide").classList.remove("hidden");
-            $("btn-accept-mission").textContent = "SAVE NAME & CLOSE GUIDE";
+            $("btn-accept-mission").textContent = "SAVE NAME & CLOSE HANDBOOK";
         }
     });
 
@@ -577,7 +545,7 @@ function bindUIEvents() {
     $("btn-feed").addEventListener("click", async () => {
         const data = await postJSON("/api/feed");
         if (data.ok) {
-            setSpeech("Nom nom! Delicious meal!", false);
+            setSpeech("Meal finished. Next meal in at least 4 hours.", false);
             await fetchGameState();
         } else {
             setSpeech(data.error || "Cannot feed right now.", false);
@@ -596,11 +564,11 @@ function bindUIEvents() {
     });
 
     const demoMessages = {
-        hard_reset_account: "Woof! Account completely reset! Let's start fresh!",
-        reset_time: "Clock and daily tasks reset to real time!",
-        ready_next_meal: "4-hour digestion cooldown skipped! Ready to eat!",
-        finish_walk: "15-minute daily walk completed!",
-        set_streak_100: "100-Day Streak unlocked! Check your Certificate!"
+        hard_reset_account: "Account wiped and restored to initial state.",
+        reset_time: "Clock and tasks synced to real local time.",
+        ready_next_meal: "4-hour digestion cooldown skipped.",
+        finish_walk: "15-minute daily walk marked complete.",
+        set_streak_100: "Streak set to 100 days. Certificate unlocked."
     };
 
     document.querySelectorAll(".demo-btn").forEach(btn => {
@@ -609,7 +577,7 @@ function bindUIEvents() {
 
             if (action === "hard_reset_account") {
                 const confirmed = window.confirm(
-                    "Are you sure you want to completely RESET THE ACCOUNT? This will erase all history, streak, meals, and restore the game from scratch."
+                    "Reset the entire account? This erases streak history, caretaker name, and today's progress."
                 );
                 if (!confirmed) return;
                 if (walkModeActive) await stopWalkMinigame();

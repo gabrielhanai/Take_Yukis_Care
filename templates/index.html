@@ -6,206 +6,234 @@
     <title>Take Yuki's Care</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-    <!-- Top Header HUD -->
-    <header class="pixel-header">
-        <div class="brand">
+    <header class="top-bar">
+        <div class="brand-cluster">
+            <span class="brand-tag">Real-Time Pet Commitment Simulator</span>
             <h1>Take Yuki's Care</h1>
         </div>
-        <div class="hud-stats">
-            <div class="streak-group">
-                <div class="stat-box streak-box">
-                    <span class="stat-label">STREAK</span>
-                    <span class="stat-value"><span id="streak-count">0</span> / 100 DAYS</span>
-                </div>
-                <button id="btn-open-guide" class="pixel-btn guide-btn" title="Open Game Guide & Rules">GUIDE</button>
+
+        <div class="telemetry-strip">
+            <div class="telemetry-module streak-module">
+                <span class="telemetry-label">Active Streak</span>
+                <span class="telemetry-value"><span id="streak-count">0</span> / 100 DAYS</span>
             </div>
-            <div class="stat-box clock-box">
-                <span class="stat-label">GAME CLOCK</span>
-                <span class="stat-value" id="game-clock">--:--:--</span>
+
+            <div class="telemetry-module">
+                <span class="telemetry-label">System Clock</span>
+                <span class="telemetry-value" id="game-clock">--:--:--</span>
             </div>
-            <a id="cert-btn" href="/certificate" class="pixel-btn gold-btn hidden">OFFICIAL CERTIFICATE</a>
+
+            <button id="btn-open-guide" class="tactile-btn" title="Read care rules and edit caretaker name">HANDBOOK</button>
+            <a id="cert-btn" href="/certificate" class="tactile-btn btn-amber hidden">VIEW CERTIFICATE</a>
         </div>
     </header>
 
-    <!-- Main Game Container -->
-    <main class="game-layout">
-        <!-- Left Column: Yuki's Pixel Room & Walk Arena -->
-        <section class="viewport-section">
-            <div class="room-frame" id="room-container">
-                <div class="room-top-bar">
-                    <span id="location-title">YUKI'S COZY ROOM</span>
-                    <span id="yuki-mood">Mood: Happy &amp; Fluffy</span>
-                </div>
-
-                <!-- Pixel Canvas / Sprite Stage -->
-                <div class="stage-area" id="stage-area">
-                    <div class="room-rug" id="room-rug"></div>
-                    <img src="/assets/bowl.png" alt="Yuki's Food Bowl" class="food-bowl-img pixel-sprite" id="food-bowl" title="Yuki's Food Bowl">
-
-                    <div id="waste-layer"></div>
-
-                    <div id="yuki-wrapper" class="yuki-wrapper">
-                        <div id="speech-bubble" class="speech-bubble">Woof! Let's prove you are responsible!</div>
-                        <img id="yuki-sprite" src="/assets/Idle/rotations/south.png" alt="Yuki the White Pomeranian" class="pixel-sprite">
+    <main class="workspace-grid">
+        <section class="viewport-column">
+            <div class="device-chassis" id="room-container">
+                <div class="viewport-bezel">
+                    <div class="viewport-status-strip">
+                        <span class="location-indicator">
+                            <span class="led-dot"></span>
+                            <span id="location-title">YUKI'S ROOM</span>
+                        </span>
+                        <span class="mood-readout" id="yuki-mood">Status: Calm &amp; Clean</span>
                     </div>
 
-                    <!-- Interactive Walking Minigame Overlay -->
-                    <div id="walk-overlay" class="walk-overlay hidden">
-                        <div class="walk-hud">
-                            <div class="walk-hud-header">
-                                <span class="walk-title">WALKING YUKI (15m GOAL)</span>
-                                <button id="btn-stop-walk" class="pixel-btn small-btn">Pause &amp; Return</button>
-                            </div>
+                    <div class="stage-area" id="stage-area">
+                        <div class="room-rug" id="room-rug"></div>
+                        <img src="/assets/bowl.png" alt="Yuki's Food Bowl" class="food-bowl-img pixel-sprite" id="food-bowl" title="Yuki's Food Bowl">
 
-                            <div class="walk-timer-row">
-                                <span>Daily Walk Progress:</span>
-                                <strong id="walk-progress-text">00:00 / 15:00</strong>
-                            </div>
-                            <div class="progress-bar-outer">
-                                <div id="walk-progress-fill" class="progress-bar-fill"></div>
-                            </div>
+                        <div id="waste-layer"></div>
 
-                            <div id="key-prompt-box" class="key-prompt-box">
-                                <div class="key-prompt-flex">
-                                    <div id="target-key" class="target-key">W</div>
-                                    <div class="key-prompt-info">
-                                        <p class="prompt-instruction">PRESS KEY TO KEEP WALKING RIGHT!</p>
-                                        <div class="reaction-bar-outer">
-                                            <div id="reaction-bar-fill" class="reaction-bar-fill"></div>
+                        <div id="yuki-wrapper" class="yuki-wrapper">
+                            <div id="speech-bubble" class="speech-bubble">Ready for today's routine.</div>
+                            <img id="yuki-sprite" src="/assets/Idle/rotations/south.png" alt="Yuki the White Pomeranian" class="pixel-sprite">
+                        </div>
+
+                        <div id="walk-overlay" class="walk-overlay hidden">
+                            <div class="walk-hud">
+                                <div class="walk-hud-header">
+                                    <span class="walk-title">OUTDOOR WALKING SESSION</span>
+                                    <button id="btn-stop-walk" class="tactile-btn btn-compact">Pause &amp; Return</button>
+                                </div>
+
+                                <div class="walk-timer-row">
+                                    <span>Session Goal (15 min):</span>
+                                    <strong id="walk-progress-text">00:00 / 15:00</strong>
+                                </div>
+                                <div class="progress-bar-outer">
+                                    <div id="walk-progress-fill" class="progress-bar-fill"></div>
+                                </div>
+
+                                <div id="key-prompt-box" class="key-prompt-box">
+                                    <div class="key-prompt-flex">
+                                        <div id="target-key" class="target-key">W</div>
+                                        <div class="key-prompt-info">
+                                            <p class="prompt-instruction">Press key on keyboard to keep pace</p>
+                                            <div class="reaction-bar-outer">
+                                                <div id="reaction-bar-fill" class="reaction-bar-fill"></div>
+                                            </div>
+                                            <p class="reaction-timer-text">Window: <span id="key-time-left">5.0</span>s</p>
                                         </div>
-                                        <p class="reaction-Timer-text">Time left: <span id="key-time-left">5.0</span>s</p>
+                                    </div>
+                                </div>
+
+                                <div id="walk-fail-box" class="walk-fail-box hidden">
+                                    <h3>PACE STOPPED</h3>
+                                    <p>More than 5 seconds passed without input, so Yuki sat down to rest.</p>
+                                    <div class="walk-fail-actions">
+                                        <button id="btn-walk-again" class="tactile-btn btn-green btn-compact">Resume Walk</button>
+                                        <button id="btn-walk-back" class="tactile-btn btn-red btn-compact">Return Indoors</button>
                                     </div>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+                </div>
 
-                            <div id="walk-fail-box" class="walk-fail-box hidden">
-                                <h3>TOO SLOW! YUKI GOT TIRED!</h3>
-                                <p>You took more than 5 seconds to press the key, so Yuki stopped walking and sat down.</p>
-                                <div class="walk-fail-actions">
-                                    <button id="btn-walk-again" class="pixel-btn green-btn">WALK AGAIN</button>
-                                    <button id="btn-walk-back" class="pixel-btn red-btn">GO BACK TO ROOM</button>
-                                </div>
+                <div class="action-deck">
+                    <button id="btn-feed" class="tactile-btn">
+                        <span>FEED MEAL</span>
+                        <span class="btn-counter" id="feed-btn-count">0/3</span>
+                    </button>
+                    <button id="btn-clean" class="tactile-btn">
+                        <span>CLEAN FLOOR</span>
+                        <span class="btn-counter" id="clean-btn-count">0</span>
+                    </button>
+                    <button id="btn-start-walk" class="tactile-btn btn-primary">
+                        <span>START 15M WALK</span>
+                    </button>
+                </div>
+            </div>
+
+            <details class="dev-drawer">
+                <summary>CS50 Evaluation &amp; Simulation Controls</summary>
+                <div class="demo-btn-grid">
+                    <button class="tactile-btn btn-compact demo-btn" data-demo="skip_next_waste">Jump to Next Waste</button>
+                    <button class="tactile-btn btn-compact demo-btn" data-demo="ready_next_meal">Skip 4h Meal Cooldown</button>
+                    <button class="tactile-btn btn-compact demo-btn" data-demo="finish_walk">Complete 15m Walk</button>
+                    <button class="tactile-btn btn-compact demo-btn" data-demo="set_streak_100">Set 100-Day Streak</button>
+                    <button class="tactile-btn btn-compact demo-btn full-span-btn" data-demo="reset_time">Sync to Real Clock &amp; Reset Day</button>
+                    <button class="tactile-btn btn-compact btn-red demo-btn full-span-btn" data-demo="hard_reset_account">Wipe Database &amp; Reset Account</button>
+                </div>
+            </details>
+        </section>
+
+        <aside class="logbook-column">
+            <div class="logbook-panel">
+                <div class="logbook-header">
+                    <h2>Daily Care Log</h2>
+                    <p class="caretaker-meta">Caretaker: <strong id="caretaker-name">Young Caretaker</strong></p>
+                </div>
+
+                <div class="protocol-list">
+                    <div class="protocol-item">
+                        <div class="protocol-top">
+                            <span class="protocol-title">
+                                <span class="protocol-index">01</span>
+                                Three Scheduled Meals
+                            </span>
+                            <span id="task-feed-badge" class="badge pending">0 / 3</span>
+                        </div>
+                        <p id="feed-status-text" class="protocol-desc">Checking feeding window...</p>
+                        <div class="timers-grid">
+                            <div class="mini-timer">
+                                <span>Digestion Wait (Min 4h)</span>
+                                <strong id="cooldown-timer">Ready</strong>
+                            </div>
+                            <div class="mini-timer">
+                                <span>Max Fasting Limit (8h)</span>
+                                <strong id="starvation-timer">08:00:00</strong>
                             </div>
                         </div>
                     </div>
-                </div>
 
-                <!-- Quick Action Bar -->
-                <div class="action-bar">
-                    <button id="btn-feed" class="pixel-btn action-btn">FEED YUKI (<span id="feed-btn-count">0/3</span>)</button>
-                    <button id="btn-clean" class="pixel-btn action-btn">CLEAN ROOM (<span id="clean-btn-count">0</span> DIRTY)</button>
-                    <button id="btn-start-walk" class="pixel-btn action-btn primary-btn">WALK YUKI (15 MIN)</button>
-                </div>
-            </div>
-        </section>
-
-        <!-- Right Column: Daily Responsibility Checklist & Rules -->
-        <aside class="dashboard-section">
-            <div class="pixel-card">
-                <h2>TODAY'S RESPONSIBILITY CHECKLIST</h2>
-                <p class="caretaker-greeting">Caretaker: <strong id="caretaker-name">Young Caretaker</strong></p>
-
-                <div class="task-block">
-                    <div class="task-header">
-                        <span>1. Feed Yuki 3x Today</span>
-                        <span id="task-feed-badge" class="badge pending">0 / 3</span>
-                    </div>
-                    <p id="feed-status-text" class="task-subtext">Checking schedule...</p>
-                    <div class="timers-grid">
-                        <div class="mini-timer">
-                            <span>Min Cooldown (4h):</span>
-                            <strong id="cooldown-timer">Ready!</strong>
+                    <div class="protocol-item">
+                        <div class="protocol-top">
+                            <span class="protocol-title">
+                                <span class="protocol-index">02</span>
+                                Sanitation Check (&lt; 30m)
+                            </span>
+                            <span id="task-clean-badge" class="badge pending">0 / 4</span>
                         </div>
-                        <div class="mini-timer">
-                            <span>Max Starvation (8h):</span>
-                            <strong id="starvation-timer">08:00:00</strong>
+                        <p class="protocol-desc">Events occur at 10:00, 13:00, 15:00, and 19:00. Clean within 30 minutes.</p>
+                        <ul id="waste-schedule-list" class="schedule-list"></ul>
+                    </div>
+
+                    <div class="protocol-item">
+                        <div class="protocol-top">
+                            <span class="protocol-title">
+                                <span class="protocol-index">03</span>
+                                Active Exercise
+                            </span>
+                            <span id="task-walk-badge" class="badge pending">00:00 / 15:00</span>
                         </div>
+                        <p class="protocol-desc">Walk Yuki for 15 minutes daily by responding to key prompts every 5 seconds.</p>
                     </div>
                 </div>
 
-                <div class="task-block">
-                    <div class="task-header">
-                        <span>2. Clean Pee &amp; Poop (&lt; 30m)</span>
-                        <span id="task-clean-badge" class="badge pending">Schedule</span>
-                    </div>
-                    <p class="task-subtext">Yuki pees at 10:00, 15:00, 19:00 and poops at 13:00. Clean within 30 minutes!</p>
-                    <ul id="waste-schedule-list" class="schedule-list"></ul>
-                </div>
-
-                <div class="task-block">
-                    <div class="task-header">
-                        <span>3. Daily 15-Minute Walk</span>
-                        <span id="task-walk-badge" class="badge pending">00:00 / 15:00</span>
-                    </div>
-                    <p class="task-subtext">Stay active pressing keys within 5 seconds so Yuki doesn't get tired!</p>
-                </div>
-
-                <div class="certificate-progress-panel">
-                    <div class="cert-header">
-                        <span>100-DAY CERTIFICATE PROGRESS</span>
+                <div class="milestone-box">
+                    <div class="milestone-header">
+                        <span>100-DAY VERIFICATION RECORD</span>
                     </div>
                     <div class="progress-bar-outer">
                         <div id="streak-progress-fill" class="progress-bar-fill gold-fill" style="width: 0%;"></div>
                     </div>
-                    <p class="cert-hint" id="cert-hint-text">Complete all 3 tasks every day for 100 days to unlock your official Parent Proof Certificate!</p>
-                </div>
-            </div>
-
-            <!-- CS50 Presentation / Testing Helper -->
-            <div class="pixel-card demo-card">
-                <h3>CS50 VIDEO DEMO / TEST CONTROLS</h3>
-                <div class="demo-btn-grid">
-                    <button class="pixel-btn demo-btn" data-demo="skip_next_waste">Skip to Next Pee/Poop</button>
-                    <button class="pixel-btn demo-btn" data-demo="ready_next_meal">Ready Next Meal (Skip 4h)</button>
-                    <button class="pixel-btn demo-btn" data-demo="finish_walk">Complete 15m Walk</button>
-                    <button class="pixel-btn demo-btn" data-demo="set_streak_100">Set 100-Day Streak</button>
-                    <button class="pixel-btn demo-btn full-span-btn" data-demo="reset_time">Reset Day &amp; Clock</button>
-                    <button class="pixel-btn demo-btn red-btn full-span-btn" data-demo="hard_reset_account">⚠️ Reset Account (Full Wipe)</button>
+                    <p class="cert-hint" id="cert-hint-text">Complete all three daily protocols for 100 consecutive days to issue your Parent Verification Certificate.</p>
                 </div>
             </div>
         </aside>
     </main>
 
-    <!-- WELCOME / GUIDE MODAL -->
     <div id="welcome-modal" class="modal-backdrop hidden">
-        <div class="pixel-modal">
+        <div class="dossier-modal">
             <div class="modal-top-bar">
-                <h2>WELCOME TO TAKE YUKI'S CARE!</h2>
-                <button id="btn-close-guide" class="pixel-btn small-btn hidden">CLOSE</button>
+                <h2>CARETAKER BRIEFING &amp; RULES</h2>
+                <button id="btn-close-guide" class="tactile-btn btn-compact hidden">CLOSE</button>
             </div>
-            <div class="modal-hero">
-                <img src="/assets/Idle/rotations/south.png" alt="Yuki" class="welcome-dog-sprite">
+
+            <div class="modal-intro-grid">
+                <div class="welcome-sprite-frame">
+                    <img src="/assets/Idle/rotations/south.png" alt="Yuki" class="welcome-dog-sprite">
+                </div>
+                <div>
+                    <p>Caring for a real dog happens every single day, even when you are busy or tired.</p>
+                    <p><strong>Take Yuki's Care</strong> lets you prove consistent daily habits to your parents before adopting a real pet.</p>
+                </div>
             </div>
-            <p>Many kids ask their parents for a real dog and promise to take care of it—but after a few weeks, they stop helping and leave all the hard work to their parents!</p>
-            <p><strong>Take Yuki's Care</strong> was built to help you prove to your parents that you have true commitment and responsibility BEFORE getting a real dog.</p>
+
             <div class="rules-summary">
-                <h3>YOUR 100-DAY MISSION:</h3>
+                <h3>DAILY PROTOCOL FOR 100 CONSECUTIVE DAYS</h3>
                 <ul>
-                    <li><strong>Feed Yuki 3 times every day:</strong> Wait at least <strong>4 hours</strong> between meals (cooldown), and never leave Yuki unfed for more than <strong>8 hours</strong>!</li>
-                    <li><strong>Clean Pee &amp; Poop fast:</strong> Yuki pees at <strong>10:00, 15:00, and 19:00</strong>, and poops at <strong>13:00</strong>. You must clean his room within <strong>30 minutes</strong> or you lose your streak!</li>
-                    <li><strong>Walk Yuki for 15 minutes daily:</strong> Press the random keys that appear on screen within <strong>5 seconds</strong> to keep Yuki walking!</li>
+                    <li><strong>Three Daily Meals:</strong> Wait at least <strong>4 hours</strong> between meals, and never leave Yuki unfed for more than <strong>8 hours</strong> after the first meal.</li>
+                    <li><strong>30-Minute Hygiene Rule:</strong> Yuki pees at <strong>10:00, 15:00, and 19:00</strong>, and poops at <strong>13:00</strong>. Clean the floor within <strong>30 minutes</strong> or the streak resets.</li>
+                    <li><strong>15-Minute Walk:</strong> Keep Yuki walking by pressing the displayed keyboard key within <strong>5 seconds</strong>.</li>
                 </ul>
-                <p class="highlight-text">Reach a <strong>100-Day Streak</strong> in real life to unlock your official <strong>Certificate of Dog Ownership Responsibility</strong> to present to your parents!</p>
+                <p class="highlight-text">Reaching 100 uninterrupted days unlocks a printable Certificate of Dog Care Responsibility signed for your parents.</p>
             </div>
+
             <div class="welcome-input-group">
-                <label for="child-name-input">Caretaker Name (for your Official Certificate):</label>
-                <input type="text" id="child-name-input" placeholder="e.g. Alex" maxlength="35" value="">
+                <label for="child-name-input">Caretaker Full Name (printed on certificate)</label>
+                <input type="text" id="child-name-input" placeholder="Enter your name" maxlength="35" value="">
             </div>
-            <button id="btn-accept-mission" class="pixel-btn gold-btn full-width-btn">I ACCEPT THE 100-DAY CHALLENGE!</button>
+
+            <button id="btn-accept-mission" class="tactile-btn btn-amber btn-block">START 100-DAY COMMITMENT</button>
         </div>
     </div>
 
-    <!-- STREAK BROKEN MODAL -->
     <div id="streak-alert-modal" class="modal-backdrop hidden">
-        <div class="pixel-modal danger-modal">
-            <h2>OH NO! STREAK LOST!</h2>
+        <div class="dossier-modal danger-modal">
+            <div class="modal-top-bar">
+                <h2>STREAK RESET TO DAY 0</h2>
+            </div>
             <p id="streak-broken-text"></p>
-            <p>Taking care of a real dog requires daily consistency. Don't give up—start fresh today and show your parents you can do it!</p>
-            <button id="btn-dismiss-alert" class="pixel-btn red-btn full-width-btn">I WILL DO BETTER TODAY!</button>
+            <p>A real dog relies on punctuality every day. Review the schedule and begin a new streak today.</p>
+            <button id="btn-dismiss-alert" class="tactile-btn btn-red btn-block">ACKNOWLEDGE &amp; RESTART</button>
         </div>
     </div>
 
