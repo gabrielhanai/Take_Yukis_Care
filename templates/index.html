@@ -21,17 +21,14 @@
                 <span class="telemetry-label">Active Streak</span>
                 <span class="telemetry-value"><span id="streak-count">0</span> / 100 DAYS</span>
             </div>
-
             <div class="telemetry-module">
                 <span class="telemetry-label">System Clock</span>
                 <span class="telemetry-value" id="game-clock">--:--:--</span>
             </div>
-
             <button id="btn-theme-toggle" class="tactile-btn" type="button" aria-label="Toggle light and dark mode" title="Switch between Dark and Light mode">
                 <span id="theme-toggle-icon" aria-hidden="true">☀️</span>
                 <span id="theme-toggle-label">LIGHT MODE</span>
             </button>
-
             <button id="btn-open-guide" class="tactile-btn" title="Read care rules and edit caretaker name">HANDBOOK</button>
             <a id="cert-btn" href="/certificate" class="tactile-btn btn-amber hidden">VIEW CERTIFICATE</a>
         </div>
@@ -52,7 +49,6 @@
                     <div class="stage-area" id="stage-area">
                         <div class="room-rug" id="room-rug"></div>
                         <img src="/assets/bowl.png" alt="Yuki's Food Bowl" class="food-bowl-img pixel-sprite" id="food-bowl" title="Yuki's Food Bowl">
-
                         <div id="waste-layer"></div>
 
                         <div id="yuki-wrapper" class="yuki-wrapper">
@@ -66,7 +62,6 @@
                                     <span class="walk-title">OUTDOOR WALKING SESSION</span>
                                     <button id="btn-stop-walk" class="tactile-btn btn-compact">Pause &amp; Return</button>
                                 </div>
-
                                 <div class="walk-timer-row">
                                     <span>Session Goal (15 min):</span>
                                     <strong id="walk-progress-text">00:00 / 15:00</strong>
@@ -139,31 +134,19 @@
                 <div class="protocol-list">
                     <div class="protocol-item">
                         <div class="protocol-top">
-                            <span class="protocol-title">
-                                <span class="protocol-index">01</span>
-                                Three Scheduled Meals
-                            </span>
+                            <span class="protocol-title"><span class="protocol-index">01</span>Three Scheduled Meals</span>
                             <span id="task-feed-badge" class="badge pending">0 / 3</span>
                         </div>
                         <p id="feed-status-text" class="protocol-desc">Checking feeding window...</p>
                         <div class="timers-grid">
-                            <div class="mini-timer">
-                                <span>Digestion Wait (Min 4h)</span>
-                                <strong id="cooldown-timer">Ready</strong>
-                            </div>
-                            <div class="mini-timer">
-                                <span>Max Fasting Limit (8h)</span>
-                                <strong id="starvation-timer">08:00:00</strong>
-                            </div>
+                            <div class="mini-timer"><span>Digestion Wait (Min 4h)</span><strong id="cooldown-timer">Ready</strong></div>
+                            <div class="mini-timer"><span>Max Fasting Limit (8h)</span><strong id="starvation-timer">08:00:00</strong></div>
                         </div>
                     </div>
 
                     <div class="protocol-item">
                         <div class="protocol-top">
-                            <span class="protocol-title">
-                                <span class="protocol-index">02</span>
-                                Sanitation Check (&lt; 30m)
-                            </span>
+                            <span class="protocol-title"><span class="protocol-index">02</span>Sanitation Check (&lt; 30m)</span>
                             <span id="task-clean-badge" class="badge pending">0 / 4</span>
                         </div>
                         <p class="protocol-desc">Events occur at 10:00, 13:00, 15:00, and 19:00. Clean within 30 minutes.</p>
@@ -172,10 +155,7 @@
 
                     <div class="protocol-item">
                         <div class="protocol-top">
-                            <span class="protocol-title">
-                                <span class="protocol-index">03</span>
-                                Active Exercise
-                            </span>
+                            <span class="protocol-title"><span class="protocol-index">03</span>Active Exercise</span>
                             <span id="task-walk-badge" class="badge pending">00:00 / 15:00</span>
                         </div>
                         <p class="protocol-desc">Walk Yuki for 15 minutes daily by responding to key prompts every 5 seconds.</p>
@@ -183,9 +163,7 @@
                 </div>
 
                 <div class="milestone-box">
-                    <div class="milestone-header">
-                        <span>100-DAY VERIFICATION RECORD</span>
-                    </div>
+                    <div class="milestone-header"><span>100-DAY VERIFICATION RECORD</span></div>
                     <div class="progress-bar-outer">
                         <div id="streak-progress-fill" class="progress-bar-fill gold-fill" style="width: 0%;"></div>
                     </div>
@@ -201,7 +179,6 @@
                 <h2>CARETAKER BRIEFING &amp; RULES</h2>
                 <button id="btn-close-guide" class="tactile-btn btn-compact hidden">CLOSE</button>
             </div>
-
             <div class="modal-intro-grid">
                 <div class="welcome-sprite-frame">
                     <img src="/assets/Idle/rotations/south.png" alt="Yuki" class="welcome-dog-sprite">
@@ -211,7 +188,6 @@
                     <p><strong>Take Yuki's Care</strong> lets you prove consistent daily habits to your parents before adopting a real pet.</p>
                 </div>
             </div>
-
             <div class="rules-summary">
                 <h3>DAILY PROTOCOL FOR 100 CONSECUTIVE DAYS</h3>
                 <ul>
@@ -221,21 +197,17 @@
                 </ul>
                 <p class="highlight-text">Reaching 100 uninterrupted days unlocks a printable Certificate of Dog Care Responsibility signed for your parents.</p>
             </div>
-
             <div class="welcome-input-group">
                 <label for="child-name-input">Caretaker Full Name (printed on certificate)</label>
                 <input type="text" id="child-name-input" placeholder="Enter your name" maxlength="35" value="">
             </div>
-
             <button id="btn-accept-mission" class="tactile-btn btn-amber btn-block">START 100-DAY COMMITMENT</button>
         </div>
     </div>
 
     <div id="streak-alert-modal" class="modal-backdrop hidden">
         <div class="dossier-modal danger-modal">
-            <div class="modal-top-bar">
-                <h2>STREAK RESET TO DAY 0</h2>
-            </div>
+            <div class="modal-top-bar"><h2>STREAK RESET TO DAY 0</h2></div>
             <p id="streak-broken-text"></p>
             <p>A real dog relies on punctuality every day. Review the schedule and begin a new streak today.</p>
             <button id="btn-dismiss-alert" class="tactile-btn btn-red btn-block">ACKNOWLEDGE &amp; RESTART</button>

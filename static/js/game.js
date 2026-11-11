@@ -1,26 +1,18 @@
+// 1. CONSTANTS & CONFIGURATION
 const DIRECTIONS = ["south", "south-east", "east", "north-east", "north", "north-west", "west", "south-west"];
-const WALK_KEYS = ["A", "S", "D", "W", "Q", "E", "R", "F", "J", "K", "L", "U", "I", "O", "P", "Z", "X", "C", "V", "B", "N", "M"];
-
-const YUKI_SHORT_PHRASES = [
-    "Ready when you are.",
-    "The rug is clean and comfortable.",
-    "Is it time for our 15-minute walk?",
-    "Remember: three meals spaced through the day.",
-    "Steady routines build real trust.",
-    "Checking the clock keeps our streak safe.",
-    "Let's keep the room tidy today.",
-    "Paws ready for the sidewalk.",
-    "Thanks for staying on schedule.",
-    "One day at a time toward 100."
+const WALK_KEYS = "ASDWQERFJKLUIOPZXCVBNM".split("");
+const YUKI_PHRASES = [
+    "Ready when you are.", "The rug is clean and comfortable.", "Is it time for our 15-minute walk?",
+    "Remember: three meals spaced through the day.", "Steady routines build real trust.",
+    "Checking the clock keeps our streak safe.", "Let's keep the room tidy today.",
+    "Paws ready for the sidewalk.", "Thanks for staying on schedule.", "One day at a time toward 100."
 ];
-
 const WASTE_POSITIONS = {
-    pee_10: { top: "68%", left: "24%" },
-    poop_13: { top: "72%", left: "73%" },
-    pee_15: { top: "38%", left: "26%" },
-    pee_19: { top: "40%", left: "75%" }
+    pee_10: { top: "68%", left: "24%" }, poop_13: { top: "72%", left: "73%" },
+    pee_15: { top: "38%", left: "26%" }, pee_19: { top: "40%", left: "75%" }
 };
 
+// 2. APPLICATION STATE
 let spriteMetadata = null;
 let currentDirection = "south";
 let isWalkingAnimation = false;
@@ -30,6 +22,7 @@ let speechHideTimeout = null;
 let phraseIndex = 0;
 let guideManuallyOpened = false;
 let playerWelcomedState = false;
+let isDismissingAlert = false;
 
 let serverClockSeconds = null;
 let localCooldownSeconds = 0;
@@ -43,115 +36,99 @@ let walkPausedByFail = false;
 let currentTargetKey = "W";
 let keyTimeLeft = 5.0;
 let keyTimerInterval = null;
-let walkSecondAccumulator = 0;
+let walkTickCount = 0;
 let totalWalkSecondsToday = 0;
+let unsavedWalkSeconds = 0;
 
+// 3. DOM & TIME HELPERS
 const $ = (id) => document.getElementById(id);
 
 const postJSON = async (url, body = {}) => {
-    const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
-    });
-    return res.json();
+    try {
+        const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+        const contentType = res.headers.get("content-type") || "";
+        if (contentType.includes("application/json")) {
+            return await res.json();
+        }
+        return { ok: res.ok, error: `Server returned status ${res.status}` };
+    } catch (err) {
+        console.error(`Request failed for ${url}:`, err);
+        return { ok: false, error: "Network error. Please try again." };
+    }
 };
 
+const parseHMS = (str) => {
+    if (!str || typeof str !== "string") return 0;
+    const p = str.split(":").map(Number);
+    return p.length === 3 && p.every(n => !Number.isNaN(n)) ? p[0] * 3600 + p[1] * 60 + p[2] : 0;
+};
+
+const formatSecondsHMS = (sec) => {
+    const n = ((sec % 86400) + 86400) % 86400;
+    return [Math.floor(n / 3600), Math.floor((n % 3600) / 60), Math.floor(n % 60)]
+        .map(v => String(v).padStart(2, "0")).join(":");
+};
+
+const formatSecondsMS = (sec) =>
+    `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+
+// 4. THEME, SPRITES & SPEECH
 function initThemeToggle() {
     document.documentElement.setAttribute("data-theme", "dark");
-
     const toggleBtn = $("btn-theme-toggle");
-    const iconEl = $("theme-toggle-icon");
-    const labelEl = $("theme-toggle-label");
     if (!toggleBtn) return;
 
-    const updateButtonUI = (theme) => {
-        const isDark = theme === "dark";
-        if (iconEl) iconEl.textContent = isDark ? "☀️" : "🌙";
-        if (labelEl) labelEl.textContent = isDark ? "LIGHT MODE" : "DARK MODE";
+    const updateUI = (isDark) => {
+        if ($("theme-toggle-icon")) $("theme-toggle-icon").textContent = isDark ? "☀️" : "🌙";
+        if ($("theme-toggle-label")) $("theme-toggle-label").textContent = isDark ? "LIGHT MODE" : "DARK MODE";
     };
-
-    updateButtonUI("dark");
+    updateUI(true);
 
     toggleBtn.addEventListener("click", () => {
-        const currentTheme = document.documentElement.getAttribute("data-theme");
-        const nextTheme = currentTheme === "dark" ? "light" : "dark";
-
-        if (nextTheme === "dark") {
-            document.documentElement.setAttribute("data-theme", "dark");
-        } else {
-            document.documentElement.removeAttribute("data-theme");
-        }
-
-        updateButtonUI(nextTheme);
+        const nextDark = document.documentElement.getAttribute("data-theme") !== "dark";
+        nextDark ? document.documentElement.setAttribute("data-theme", "dark")
+                 : document.documentElement.removeAttribute("data-theme");
+        updateUI(nextDark);
     });
-}
-
-function parseHMS(hmsString) {
-    const parts = hmsString.split(":").map(Number);
-    return parts.length === 3 ? parts[0] * 3600 + parts[1] * 60 + parts[2] : 0;
-}
-
-function formatSecondsHMS(totalSec) {
-    const norm = ((totalSec % 86400) + 86400) % 86400;
-    const hrs = Math.floor(norm / 3600);
-    const mins = Math.floor((norm % 3600) / 60);
-    const secs = Math.floor(norm % 60);
-    return [hrs, mins, secs].map(v => String(v).padStart(2, "0")).join(":");
-}
-
-function formatSecondsMS(totalSec) {
-    const mins = Math.floor(totalSec / 60);
-    const secs = Math.floor(totalSec % 60);
-    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 async function loadMetadata() {
     try {
         const res = await fetch("/assets/metadata.json");
-        spriteMetadata = await res.json();
+        if (res.ok) spriteMetadata = await res.json();
     } catch (err) {
         console.error("Could not load metadata.json:", err);
     }
 }
 
-function getRotationPath(dir) {
-    const rot = spriteMetadata?.states?.[0]?.frames?.rotations?.[dir];
-    return rot ? `/assets/${rot}` : `/assets/Idle/rotations/${dir}.png`;
-}
-
-function getWalkingFramePath(dir, frameIdx) {
-    const anim = spriteMetadata?.states?.[0]?.frames?.animations?.Walking?.[dir]?.[frameIdx];
-    if (anim) return `/assets/${anim}`;
-    return `/assets/Idle/animations/Walking/${dir}/frame_${String(frameIdx).padStart(3, "0")}.png`;
-}
-
-function startSpriteAnimator() {
+function startSpriteAndRoomLoops() {
     const spriteEl = $("yuki-sprite");
+    const wrapper = $("yuki-wrapper");
+    if (!spriteEl || !wrapper) return;
+
     setInterval(() => {
         if (isWalkingAnimation) {
             currentFrameIndex = (currentFrameIndex + 1) % 8;
-            spriteEl.src = getWalkingFramePath(currentDirection, currentFrameIndex);
+            const anim = spriteMetadata?.states?.[0]?.frames?.animations?.Walking?.[currentDirection]?.[currentFrameIndex];
+            spriteEl.src = anim ? `/assets/${anim}` : `/assets/Idle/animations/Walking/${currentDirection}/frame_${String(currentFrameIndex).padStart(3, "0")}.png`;
         } else {
-            spriteEl.src = getRotationPath(currentDirection);
+            const rot = spriteMetadata?.states?.[0]?.frames?.rotations?.[currentDirection];
+            spriteEl.src = rot ? `/assets/${rot}` : `/assets/Idle/rotations/${currentDirection}.png`;
         }
     }, 115);
-}
 
-function startRoomWandering() {
-    const wrapper = $("yuki-wrapper");
     setInterval(() => {
         if (walkModeActive) return;
-
         if (Math.random() < 0.55) {
             currentDirection = DIRECTIONS[Math.floor(Math.random() * DIRECTIONS.length)];
             isWalkingAnimation = true;
             wrapper.style.top = `${42 + Math.floor(Math.random() * 30)}%`;
             wrapper.style.left = `${28 + Math.floor(Math.random() * 44)}%`;
-
-            setTimeout(() => {
-                if (!walkModeActive) isWalkingAnimation = false;
-            }, 900);
+            setTimeout(() => { if (!walkModeActive) isWalkingAnimation = false; }, 900);
         } else {
             isWalkingAnimation = false;
             currentDirection = "south";
@@ -159,32 +136,28 @@ function startRoomWandering() {
     }, 3000);
 }
 
-function getDirtyWarningMessage(activeWastes) {
-    const hasPee = activeWastes.some(w => w.waste_type === "pee");
-    const hasPoop = activeWastes.some(w => w.waste_type === "poop");
-    if (hasPee && hasPoop) return "Pee and poop on the floor. Clean before time runs out.";
-    return hasPoop
-        ? "Poop on the floor. Clean it within 30 minutes."
-        : "Pee on the floor. Clean it within 30 minutes.";
+function getDirtyWarningMessage(wastes) {
+    const pee = wastes.some(w => w.waste_type === "pee");
+    const poop = wastes.some(w => w.waste_type === "poop");
+    if (pee && poop) return "Pee and poop on the floor. Clean before time runs out.";
+    return `${poop ? "Poop" : "Pee"} on the floor. Clean it within 30 minutes.`;
 }
 
 function setSpeech(text, isPersistentDirty = false) {
     const bubble = $("speech-bubble");
     if (!bubble) return;
 
+    clearTimeout(speechHideTimeout);
+    speechHideTimeout = null;
+
     if (localActiveWastes.length > 0 && !isPersistentDirty) {
         bubble.textContent = getDirtyWarningMessage(localActiveWastes);
         bubble.classList.remove("hidden");
-        clearTimeout(speechHideTimeout);
-        speechHideTimeout = null;
         return;
     }
 
     bubble.textContent = text;
     bubble.classList.remove("hidden");
-    clearTimeout(speechHideTimeout);
-    speechHideTimeout = null;
-
     if (!isPersistentDirty) {
         speechHideTimeout = setTimeout(() => {
             if (localActiveWastes.length === 0) bubble.classList.add("hidden");
@@ -195,13 +168,21 @@ function setSpeech(text, isPersistentDirty = false) {
 function startSpeechCycle() {
     setSpeech("Ready for today's routine.");
     setInterval(() => {
-        if (localActiveWastes.length > 0) {
-            setSpeech(getDirtyWarningMessage(localActiveWastes), true);
-            return;
-        }
-        phraseIndex = (phraseIndex + 1) % YUKI_SHORT_PHRASES.length;
-        setSpeech(YUKI_SHORT_PHRASES[phraseIndex], false);
+        if (localActiveWastes.length > 0) return setSpeech(getDirtyWarningMessage(localActiveWastes), true);
+        phraseIndex = (phraseIndex + 1) % YUKI_PHRASES.length;
+        setSpeech(YUKI_PHRASES[phraseIndex], false);
     }, 45000);
+}
+
+// 5. CLOCK, STATE SYNC & UI RENDERING
+function renderFeedingTimers() {
+    $("cooldown-timer").textContent = localCooldownSeconds > 0
+        ? formatSecondsHMS(localCooldownSeconds)
+        : (localFeedCount >= 3 ? "Complete" : "Ready");
+
+    $("starvation-timer").textContent = localFeedCount >= 3
+        ? "Complete"
+        : (localStarvationSeconds !== null ? formatSecondsHMS(localStarvationSeconds) : "08:00:00 (After 1st)");
 }
 
 function startLocalClockTicker() {
@@ -210,11 +191,8 @@ function startLocalClockTicker() {
             serverClockSeconds = (serverClockSeconds + 1) % 86400;
             $("game-clock").textContent = formatSecondsHMS(serverClockSeconds);
         }
-
         if (localCooldownSeconds > 0) localCooldownSeconds = Math.max(0, localCooldownSeconds - 1);
-        if (localStarvationSeconds !== null && localStarvationSeconds > 0) {
-            localStarvationSeconds = Math.max(0, localStarvationSeconds - 1);
-        }
+        if (localStarvationSeconds > 0) localStarvationSeconds = Math.max(0, localStarvationSeconds - 1);
         renderFeedingTimers();
 
         if (localActiveWastes.length > 0) {
@@ -224,12 +202,10 @@ function startLocalClockTicker() {
             });
             renderActiveWastesOnFloor(localActiveWastes);
         }
-
         if (localScheduleStatus.length > 0) {
             localScheduleStatus.forEach(item => {
                 if (item.is_spawned && !item.cleaned && !item.failed && item.seconds_left > 0) {
-                    item.seconds_left = Math.max(0, item.seconds_left - 1);
-                    if (item.seconds_left === 0) item.failed = true;
+                    if (--item.seconds_left === 0) item.failed = true;
                 }
             });
             renderWasteSchedule(localScheduleStatus);
@@ -237,20 +213,10 @@ function startLocalClockTicker() {
     }, 1000);
 }
 
-function renderFeedingTimers() {
-    $("cooldown-timer").textContent = localCooldownSeconds > 0
-        ? formatSecondsHMS(localCooldownSeconds)
-        : (localFeedCount >= 3 ? "Complete" : "Ready");
-
-    const starvEl = $("starvation-timer");
-    if (localFeedCount >= 3) starvEl.textContent = "Complete";
-    else if (localStarvationSeconds !== null) starvEl.textContent = formatSecondsHMS(localStarvationSeconds);
-    else starvEl.textContent = "08:00:00 (After 1st)";
-}
-
 async function fetchGameState() {
     try {
         const res = await fetch("/api/state");
+        if (!res.ok) return;
         renderState(await res.json());
     } catch (err) {
         console.error("Failed to fetch state:", err);
@@ -258,66 +224,47 @@ async function fetchGameState() {
 }
 
 function renderState(data) {
+    if (!data || !data.player || !data.daily) return;
+
     serverClockSeconds = parseHMS(data.server_time);
     $("game-clock").textContent = data.server_time;
     $("streak-count").textContent = data.player.streak;
     $("caretaker-name").textContent = data.player.child_name;
     playerWelcomedState = data.player.welcomed;
 
-    const welcomeModal = $("welcome-modal");
-    const closeGuideBtn = $("btn-close-guide");
-    const acceptBtn = $("btn-accept-mission");
-
-    if (!playerWelcomedState || guideManuallyOpened) {
-        welcomeModal.classList.remove("hidden");
-        closeGuideBtn.classList.toggle("hidden", !playerWelcomedState);
-        acceptBtn.textContent = playerWelcomedState
-            ? "SAVE NAME & CLOSE HANDBOOK"
-            : "START 100-DAY COMMITMENT";
-    } else {
-        welcomeModal.classList.add("hidden");
+    const showWelcome = !playerWelcomedState || guideManuallyOpened;
+    $("welcome-modal").classList.toggle("hidden", !showWelcome);
+    if (showWelcome) {
+        $("btn-close-guide").classList.toggle("hidden", !playerWelcomedState);
+        $("btn-accept-mission").textContent = playerWelcomedState ? "SAVE NAME & CLOSE HANDBOOK" : "START 100-DAY COMMITMENT";
     }
 
-    const alertModal = $("streak-alert-modal");
-    if (data.player.streak_broken_reason) {
-        $("streak-broken-text").textContent = data.player.streak_broken_reason;
-        alertModal.classList.remove("hidden");
-    } else {
-        alertModal.classList.add("hidden");
-    }
+    const brokenReason = (!isDismissingAlert && playerWelcomedState) ? data.player.streak_broken_reason : null;
+    $("streak-alert-modal").classList.toggle("hidden", !brokenReason);
+    if (brokenReason) $("streak-broken-text").textContent = brokenReason;
 
-    const certBtn = $("cert-btn");
-    $("streak-progress-fill").style.width = `${Math.min(100, data.player.streak)}%`;
-
-    if (data.player.certificate_unlocked) {
-        certBtn.classList.remove("hidden");
-        $("cert-hint-text").innerHTML =
-            "<strong>100 DAYS VERIFIED.</strong> Open your Certificate in the top bar to print for your parents.";
-    } else {
-        certBtn.classList.add("hidden");
-        $("cert-hint-text").textContent =
-            `${100 - data.player.streak} consecutive days remaining to unlock your Parent Verification Certificate.`;
-    }
+    const progressDays = data.player.certificate_unlocked ? 100 : Math.min(100, data.player.streak);
+    $("streak-progress-fill").style.width = `${progressDays}%`;
+    $("cert-btn").classList.toggle("hidden", !data.player.certificate_unlocked);
+    $("cert-hint-text").innerHTML = data.player.certificate_unlocked
+        ? "<strong>100 DAYS VERIFIED.</strong> Open your Certificate in the top bar to print for your parents."
+        : `${Math.max(0, 100 - data.player.streak)} consecutive days remaining to unlock your Parent Verification Certificate.`;
 
     localFeedCount = data.daily.feed_count;
     localCooldownSeconds = data.daily.cooldown_seconds_left || 0;
     localStarvationSeconds = data.daily.starvation_seconds_left;
 
     $("feed-btn-count").textContent = `${localFeedCount}/3`;
-    const feedBadge = $("task-feed-badge");
-    feedBadge.textContent = `${localFeedCount} / 3`;
-    feedBadge.className = `badge ${localFeedCount >= 3 ? "done" : "pending"}`;
-
+    $("task-feed-badge").textContent = `${localFeedCount} / 3`;
+    $("task-feed-badge").className = `badge ${localFeedCount >= 3 ? "done" : "pending"}`;
     $("feed-status-text").textContent = data.daily.feed_status_msg;
     $("btn-feed").disabled = !data.daily.can_feed;
     renderFeedingTimers();
 
     localActiveWastes = data.active_wastes || [];
     localScheduleStatus = data.schedule_status || [];
-
     $("clean-btn-count").textContent = localActiveWastes.length;
     $("btn-clean").disabled = localActiveWastes.length === 0;
-
     renderActiveWastesOnFloor(localActiveWastes);
     renderWasteSchedule(localScheduleStatus);
 
@@ -328,18 +275,20 @@ function renderState(data) {
         $("yuki-mood").textContent = "Status: Calm & Clean";
     }
 
-    if (!walkModeActive || data.daily.walk_seconds === 0 || data.daily.walk_seconds >= 900) {
+    if (walkModeActive) {
+        totalWalkSecondsToday = Math.max(totalWalkSecondsToday, data.daily.walk_seconds);
+    } else {
         totalWalkSecondsToday = data.daily.walk_seconds;
     }
     updateWalkBars(totalWalkSecondsToday);
 }
 
-function renderActiveWastesOnFloor(activeWastes) {
+function renderActiveWastesOnFloor(wastes) {
     const layer = $("waste-layer");
     layer.innerHTML = "";
     if (walkModeActive) return;
 
-    activeWastes.forEach(w => {
+    wastes.forEach(w => {
         const item = document.createElement("div");
         item.className = "waste-item";
         const pos = WASTE_POSITIONS[w.waste_key] || { top: "60%", left: "50%" };
@@ -348,14 +297,11 @@ function renderActiveWastesOnFloor(activeWastes) {
 
         const isPoop = w.waste_type === "poop";
         const isExpired = w.failed || (w.seconds_left !== null && w.seconds_left <= 0);
-        const timeStr = formatSecondsMS(w.seconds_left || 0);
-
         item.innerHTML = `
-            <img src="${isPoop ? "/assets/dogpoop.png" : "/assets/dogpee.png"}" alt="${isPoop ? "Dog Poop" : "Dog Pee"}" class="waste-sprite-img">
+            <img src="/assets/${isPoop ? "dogpoop.png" : "dogpee.png"}" alt="${isPoop ? "Dog Poop" : "Dog Pee"}" class="waste-sprite-img">
             <span class="waste-timer-tag ${isExpired ? "expired-tag" : ""}">
-                ${isExpired ? "EXPIRED (00:00)" : `CLEAN: ${timeStr}`}
-            </span>
-        `;
+                ${isExpired ? "EXPIRED (00:00)" : `CLEAN: ${formatSecondsMS(w.seconds_left || 0)}`}
+            </span>`;
         item.title = "Click to clean";
         item.addEventListener("click", () => cleanWaste(w.id));
         layer.appendChild(item);
@@ -365,63 +311,64 @@ function renderActiveWastesOnFloor(activeWastes) {
 function renderWasteSchedule(schedule) {
     const list = $("waste-schedule-list");
     list.innerHTML = "";
-    let cleanedOnTimeTotal = 0;
+    let cleanedOnTime = 0;
 
     schedule.forEach(item => {
-        if (item.cleaned && !item.failed) cleanedOnTimeTotal++;
+        if (item.cleaned && !item.failed) cleanedOnTime++;
+        let status = "Scheduled";
+        if (item.cleaned && item.failed) status = `<span class="status-too-late">Late</span>`;
+        else if (item.cleaned) status = "Cleaned";
+        else if (item.failed) status = `<span class="status-too-late">Missed</span>`;
+        else if (item.is_spawned) status = `Active (${formatSecondsMS(item.seconds_left || 0)})`;
 
         const li = document.createElement("li");
         li.className = "schedule-item";
-        const labelType = item.waste_type === "poop" ? "Poop" : "Pee";
-        let statusHTML = "Scheduled";
-
-        if (item.cleaned && item.failed) statusHTML = `<span class="status-too-late">Late</span>`;
-        else if (item.cleaned) statusHTML = "Cleaned";
-        else if (item.failed) statusHTML = `<span class="status-too-late">Missed</span>`;
-        else if (item.is_spawned) statusHTML = `Active (${formatSecondsMS(item.seconds_left)})`;
-
-        li.innerHTML = `<span>${item.time_label} ${labelType}</span><strong>${statusHTML}</strong>`;
+        li.innerHTML = `<span>${item.time_label} ${item.waste_type === "poop" ? "Poop" : "Pee"}</span><strong>${status}</strong>`;
         list.appendChild(li);
     });
 
-    const cleanBadge = $("task-clean-badge");
     const totalGoal = schedule.length || 4;
-    const anyFailed = schedule.some(item => item.failed);
-
-    cleanBadge.textContent = `${cleanedOnTimeTotal} / ${totalGoal} On Time`;
-    cleanBadge.className = `badge ${cleanedOnTimeTotal === totalGoal && !anyFailed ? "done" : (anyFailed ? "danger" : "pending")}`;
+    const anyFailed = schedule.some(i => i.failed);
+    $("task-clean-badge").textContent = `${cleanedOnTime} / ${totalGoal} On Time`;
+    $("task-clean-badge").className = `badge ${cleanedOnTime === totalGoal && !anyFailed ? "done" : (anyFailed ? "danger" : "pending")}`;
 }
 
 function updateWalkBars(seconds) {
     const formatted = `${formatSecondsMS(seconds)} / 15:00`;
     $("walk-progress-text").textContent = formatted;
-
-    const walkBadge = $("task-walk-badge");
-    walkBadge.textContent = formatted;
-    walkBadge.className = `badge ${seconds >= 900 ? "done" : "pending"}`;
+    $("task-walk-badge").textContent = formatted;
+    $("task-walk-badge").className = `badge ${seconds >= 900 ? "done" : "pending"}`;
     $("walk-progress-fill").style.width = `${Math.min(100, (seconds / 900) * 100)}%`;
 }
 
 async function cleanWaste(wasteId = null) {
     const data = await postJSON("/api/clean", { waste_id: wasteId });
-    if (data.ok) {
-        await fetchGameState();
-        if (data.cleaned_late) {
-            setSpeech("Cleaned after 30 minutes. Today's streak cannot count this.", false);
-            $("yuki-mood").textContent = "Status: Cleaned Late";
-        } else if (localActiveWastes.length === 0) {
-            setSpeech("Floor is clean. Right on schedule.", false);
-            $("yuki-mood").textContent = "Status: Calm & Clean";
-        }
-    } else if (data.error) {
-        setSpeech(data.error, false);
+    if (!data.ok) return data.error && setSpeech(data.error, false);
+    await fetchGameState();
+    if (data.cleaned_late) {
+        setSpeech("Cleaned after 30 minutes. Today's streak cannot count this.", false);
+        $("yuki-mood").textContent = "Status: Cleaned Late";
+    } else if (localActiveWastes.length === 0) {
+        setSpeech("Floor is clean. Right on schedule.", false);
+        $("yuki-mood").textContent = "Status: Calm & Clean";
+    }
+}
+
+// 6. WALK MINIGAME ENGINE
+async function syncWalkProgress() {
+    if (unsavedWalkSeconds <= 0) return;
+    const toSave = unsavedWalkSeconds;
+    unsavedWalkSeconds = 0;
+    const res = await postJSON("/api/walk_progress", { seconds: toSave });
+    if (!res.ok) {
+        unsavedWalkSeconds += toSave;
     }
 }
 
 function startWalkMinigame() {
     walkModeActive = true;
     walkPausedByFail = false;
-    walkSecondAccumulator = 0;
+    walkTickCount = 0;
 
     $("stage-area").classList.add("park-mode", "walking-active");
     $("room-rug").classList.add("hidden");
@@ -434,12 +381,9 @@ function startWalkMinigame() {
     $("walk-fail-box").classList.add("hidden");
     $("key-prompt-box").classList.remove("hidden");
 
-    const wrapper = $("yuki-wrapper");
-    wrapper.style.top = "75%";
-    wrapper.style.left = "45%";
+    $("yuki-wrapper").style.top = "75%";
+    $("yuki-wrapper").style.left = "45%";
 
-    currentDirection = "east";
-    isWalkingAnimation = true;
     if (localActiveWastes.length === 0) setSpeech("Keep pace by pressing each key within 5s.", false);
     pickNewWalkKey();
 
@@ -448,15 +392,12 @@ function startWalkMinigame() {
 }
 
 function pickNewWalkKey() {
-    let nextKey = WALK_KEYS[Math.floor(Math.random() * WALK_KEYS.length)];
-    if (nextKey === currentTargetKey) {
-        nextKey = WALK_KEYS[(WALK_KEYS.indexOf(nextKey) + 1) % WALK_KEYS.length];
-    }
-    currentTargetKey = nextKey;
+    let next = WALK_KEYS[Math.floor(Math.random() * WALK_KEYS.length)];
+    if (next === currentTargetKey) next = WALK_KEYS[(WALK_KEYS.indexOf(next) + 1) % WALK_KEYS.length];
+    currentTargetKey = next;
     keyTimeLeft = 5.0;
     currentDirection = "east";
     isWalkingAnimation = true;
-
     $("target-key").textContent = currentTargetKey;
     updateReactionBar();
 }
@@ -469,39 +410,39 @@ function updateReactionBar() {
 function tickWalkMinigame() {
     if (!walkModeActive || walkPausedByFail) return;
 
+    // Pause reaction countdown if a modal popped up over the screen
+    const modalOpen = !$("welcome-modal").classList.contains("hidden") || !$("streak-alert-modal").classList.contains("hidden");
+    if (modalOpen) return;
+
     keyTimeLeft = Math.max(0, keyTimeLeft - 0.1);
     updateReactionBar();
 
-    walkSecondAccumulator += 0.1;
-    if (walkSecondAccumulator >= 1.0) {
-        walkSecondAccumulator -= 1.0;
+    walkTickCount += 1;
+    if (walkTickCount >= 10) {
+        walkTickCount = 0;
         if (totalWalkSecondsToday < 900) {
             totalWalkSecondsToday += 1;
+            unsavedWalkSeconds += 1;
             updateWalkBars(totalWalkSecondsToday);
-            if (totalWalkSecondsToday % 5 === 0 || totalWalkSecondsToday >= 900) {
-                postJSON("/api/walk_progress", { seconds: 5 });
+
+            if (unsavedWalkSeconds >= 2 || totalWalkSecondsToday >= 900) {
+                syncWalkProgress();
+            }
+            if (totalWalkSecondsToday === 900 && localActiveWastes.length === 0) {
+                setSpeech("15-minute walk completed for today.", false);
             }
         }
     }
 
-    if (totalWalkSecondsToday >= 900 && localActiveWastes.length === 0) {
-        setSpeech("15-minute walk completed for today.", false);
+    if (keyTimeLeft <= 0) {
+        walkPausedByFail = true;
+        isWalkingAnimation = false;
+        $("stage-area").classList.remove("walking-active");
+        syncWalkProgress();
+        if (localActiveWastes.length === 0) setSpeech("Paused. Press Resume Walk when you are ready.", false);
+        $("key-prompt-box").classList.add("hidden");
+        $("walk-fail-box").classList.remove("hidden");
     }
-
-    if (keyTimeLeft <= 0) triggerWalkTooSlow();
-}
-
-function triggerWalkTooSlow() {
-    walkPausedByFail = true;
-    isWalkingAnimation = false;
-    currentDirection = "east";
-    $("stage-area").classList.remove("walking-active");
-
-    if (localActiveWastes.length === 0) {
-        setSpeech("Paused. Press Resume Walk when you are ready.", false);
-    }
-    $("key-prompt-box").classList.add("hidden");
-    $("walk-fail-box").classList.remove("hidden");
 }
 
 function resumeWalkAfterFail() {
@@ -509,46 +450,41 @@ function resumeWalkAfterFail() {
     $("stage-area").classList.add("walking-active");
     $("walk-fail-box").classList.add("hidden");
     $("key-prompt-box").classList.remove("hidden");
-
-    if (localActiveWastes.length === 0) {
-        setSpeech("Back in motion. Watch the next key.", false);
-    }
+    if (localActiveWastes.length === 0) setSpeech("Back in motion. Watch the next key.", false);
     pickNewWalkKey();
 }
 
 async function stopWalkMinigame() {
+    clearInterval(keyTimerInterval);
+    keyTimerInterval = null;
+    await syncWalkProgress();
+
     walkModeActive = false;
     walkPausedByFail = false;
     isWalkingAnimation = false;
     currentDirection = "south";
-    walkSecondAccumulator = 0;
-
-    clearInterval(keyTimerInterval);
-    keyTimerInterval = null;
+    walkTickCount = 0;
 
     $("stage-area").classList.remove("park-mode", "walking-active");
     $("room-rug").classList.remove("hidden");
     $("food-bowl").classList.remove("hidden");
-
-    const wrapper = $("yuki-wrapper");
-    wrapper.style.top = "56%";
-    wrapper.style.left = "50%";
-
+    $("yuki-wrapper").style.top = "56%";
+    $("yuki-wrapper").style.left = "50%";
     $("location-title").textContent = "YUKI'S ROOM";
     $("walk-overlay").classList.add("hidden");
+
     if (localActiveWastes.length === 0) setSpeech("Back indoors.", false);
     await fetchGameState();
 }
 
+// 7. EVENT LISTENERS & BOOTSTRAP
 function bindUIEvents() {
     initThemeToggle();
 
     $("btn-open-guide").addEventListener("click", () => {
         guideManuallyOpened = true;
         const currentName = $("caretaker-name").textContent;
-        const nameInput = $("child-name-input");
-        if (!nameInput.value && currentName) nameInput.value = currentName;
-
+        if (!$("child-name-input").value && currentName) $("child-name-input").value = currentName;
         $("welcome-modal").classList.remove("hidden");
         if (playerWelcomedState) {
             $("btn-close-guide").classList.remove("hidden");
@@ -562,26 +498,38 @@ function bindUIEvents() {
     });
 
     $("btn-accept-mission").addEventListener("click", async () => {
-        const fallbackName = $("caretaker-name").textContent || "Future Dog Owner";
-        const nameInput = $("child-name-input").value.trim() || fallbackName;
+        const fallback = $("caretaker-name").textContent || "Future Dog Owner";
+        const child_name = $("child-name-input").value.trim() || fallback;
         guideManuallyOpened = false;
-        await postJSON("/api/welcome", { child_name: nameInput });
+        $("welcome-modal").classList.add("hidden");
+        await postJSON("/api/welcome", { child_name });
         await fetchGameState();
     });
 
     $("btn-dismiss-alert").addEventListener("click", async () => {
-        await postJSON("/api/dismiss_alert");
-        await fetchGameState();
+        if (isDismissingAlert) return;
+        isDismissingAlert = true;
+        const dismissBtn = $("btn-dismiss-alert");
+        dismissBtn.disabled = true;
+
+        // Optimistically hide modal immediately so user is never stuck
+        $("streak-alert-modal").classList.add("hidden");
+
+        try {
+            if (walkModeActive) await stopWalkMinigame();
+            await postJSON("/api/dismiss_alert");
+            await fetchGameState();
+            setSpeech("Fresh start! Let's build a new streak today.", false);
+        } finally {
+            isDismissingAlert = false;
+            dismissBtn.disabled = false;
+        }
     });
 
     $("btn-feed").addEventListener("click", async () => {
         const data = await postJSON("/api/feed");
-        if (data.ok) {
-            setSpeech("Meal finished. Next meal in at least 4 hours.", false);
-            await fetchGameState();
-        } else {
-            setSpeech(data.error || "Cannot feed right now.", false);
-        }
+        setSpeech(data.ok ? "Meal finished. Next meal in at least 4 hours." : (data.error || "Cannot feed right now."), false);
+        if (data.ok) await fetchGameState();
     });
 
     $("btn-clean").addEventListener("click", () => cleanWaste(null));
@@ -591,8 +539,13 @@ function bindUIEvents() {
     $("btn-walk-back").addEventListener("click", stopWalkMinigame);
 
     window.addEventListener("keydown", (e) => {
-        if (!walkModeActive || walkPausedByFail) return;
-        if (e.key.toUpperCase() === currentTargetKey) pickNewWalkKey();
+        const tag = document.activeElement?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA") return;
+        if (!$("welcome-modal").classList.contains("hidden") || !$("streak-alert-modal").classList.contains("hidden")) return;
+
+        if (walkModeActive && !walkPausedByFail && e.key.toUpperCase() === currentTargetKey) {
+            pickNewWalkKey();
+        }
     });
 
     const demoMessages = {
@@ -606,12 +559,8 @@ function bindUIEvents() {
     document.querySelectorAll(".demo-btn").forEach(btn => {
         btn.addEventListener("click", async () => {
             const action = btn.getAttribute("data-demo");
-
             if (action === "hard_reset_account") {
-                const confirmed = window.confirm(
-                    "Reset the entire account? This erases streak history, caretaker name, and today's progress."
-                );
-                if (!confirmed) return;
+                if (!window.confirm("Reset the entire account? This erases streak history, caretaker name, and today's progress.")) return;
                 if (walkModeActive) await stopWalkMinigame();
                 $("child-name-input").value = "";
             } else if (action === "reset_time" && walkModeActive) {
@@ -619,11 +568,12 @@ function bindUIEvents() {
             }
 
             await postJSON("/api/demo", { action });
-
             if (action === "reset_time" || action === "hard_reset_account") {
-                walkSecondAccumulator = 0;
+                walkTickCount = 0;
+                unsavedWalkSeconds = 0;
                 totalWalkSecondsToday = 0;
             } else if (action === "finish_walk") {
+                unsavedWalkSeconds = 0;
                 totalWalkSecondsToday = 900;
             }
 
@@ -635,8 +585,7 @@ function bindUIEvents() {
 
 document.addEventListener("DOMContentLoaded", async () => {
     await loadMetadata();
-    startSpriteAnimator();
-    startRoomWandering();
+    startSpriteAndRoomLoops();
     bindUIEvents();
     startSpeechCycle();
     await fetchGameState();
