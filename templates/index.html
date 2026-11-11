@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -26,6 +26,11 @@
                 <span class="telemetry-label">System Clock</span>
                 <span class="telemetry-value" id="game-clock">--:--:--</span>
             </div>
+
+            <button id="btn-theme-toggle" class="tactile-btn" type="button" aria-label="Toggle light and dark mode" title="Switch between Dark and Light mode">
+                <span id="theme-toggle-icon" aria-hidden="true">☀️</span>
+                <span id="theme-toggle-label">LIGHT MODE</span>
+            </button>
 
             <button id="btn-open-guide" class="tactile-btn" title="Read care rules and edit caretaker name">HANDBOOK</button>
             <a id="cert-btn" href="/certificate" class="tactile-btn btn-amber hidden">VIEW CERTIFICATE</a>

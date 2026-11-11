@@ -57,6 +57,36 @@ const postJSON = async (url, body = {}) => {
     return res.json();
 };
 
+function initThemeToggle() {
+    document.documentElement.setAttribute("data-theme", "dark");
+
+    const toggleBtn = $("btn-theme-toggle");
+    const iconEl = $("theme-toggle-icon");
+    const labelEl = $("theme-toggle-label");
+    if (!toggleBtn) return;
+
+    const updateButtonUI = (theme) => {
+        const isDark = theme === "dark";
+        if (iconEl) iconEl.textContent = isDark ? "☀️" : "🌙";
+        if (labelEl) labelEl.textContent = isDark ? "LIGHT MODE" : "DARK MODE";
+    };
+
+    updateButtonUI("dark");
+
+    toggleBtn.addEventListener("click", () => {
+        const currentTheme = document.documentElement.getAttribute("data-theme");
+        const nextTheme = currentTheme === "dark" ? "light" : "dark";
+
+        if (nextTheme === "dark") {
+            document.documentElement.setAttribute("data-theme", "dark");
+        } else {
+            document.documentElement.removeAttribute("data-theme");
+        }
+
+        updateButtonUI(nextTheme);
+    });
+}
+
 function parseHMS(hmsString) {
     const parts = hmsString.split(":").map(Number);
     return parts.length === 3 ? parts[0] * 3600 + parts[1] * 60 + parts[2] : 0;
@@ -511,6 +541,8 @@ async function stopWalkMinigame() {
 }
 
 function bindUIEvents() {
+    initThemeToggle();
+
     $("btn-open-guide").addEventListener("click", () => {
         guideManuallyOpened = true;
         const currentName = $("caretaker-name").textContent;
