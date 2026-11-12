@@ -25,11 +25,31 @@
 /* 1. RESET & TYPOGRAPHY */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
+    position: relative;
     background: var(--bg-canvas) radial-gradient(var(--bg-dots) 1px, transparent 1px) 0 0 / 20px 20px;
     color: var(--ink-primary); font-family: 'Space Grotesk', sans-serif;
     font-size: 16px; line-height: 1.45; min-height: 100vh;
     -webkit-font-smoothing: antialiased; transition: background-color 0.2s ease, color 0.2s ease;
 }
+
+/* PIXEL SNOW BACKGROUND LAYER */
+.pixel-snow-bg {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+}
+.pixel-snow-canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
 .pixel-font, .badge, .target-key, .cert-seal { font-family: 'Silkscreen', monospace; letter-spacing: -0.02em; }
 .mono-num, #game-clock, #cooldown-timer, #starvation-timer, #walk-progress-text, .waste-timer-tag {
     font-family: 'Space Mono', monospace; font-variant-numeric: tabular-nums;
@@ -43,6 +63,7 @@ body {
 
 /* 2. HEADER & LAYOUT */
 .top-bar {
+    position: relative; z-index: 1;
     max-width: 1380px; margin: 0 auto; padding: 20px 28px 12px;
     display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap;
 }
@@ -63,6 +84,7 @@ body {
 .telemetry-value { font-family: 'Space Mono', monospace; font-size: 18px; font-weight: 700; }
 
 .workspace-grid {
+    position: relative; z-index: 1;
     max-width: 1380px; margin: 8px auto 40px; padding: 0 28px;
     display: grid; grid-template-columns: minmax(0, 1.48fr) minmax(340px, 0.92fr); gap: 28px; align-items: start;
 }
@@ -250,7 +272,7 @@ body {
 @media (max-width: 680px) { .cert-signatures, .action-deck { grid-template-columns: 1fr; } }
 @media (max-width: 520px) { .modal-intro-grid, .schedule-list, .timers-grid { grid-template-columns: 1fr; } .modal-intro-grid { text-align: center; } }
 @media print {
-    .no-print { display: none !important; }
+    .no-print, .pixel-snow-bg { display: none !important; }
     body.cert-page-body { background: #fff !important; color: #17181a !important; padding: 0; }
     .certificate-frame { background: #fffdf7 !important; color: #17181a !important; box-shadow: none; border: 3px solid #17181a !important; }
     .cert-letter-to-parents { background: #f6f3ea !important; color: #17181a !important; }

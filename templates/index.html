@@ -10,6 +10,9 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
+    <!-- Background WebGL PixelSnow -->
+    <div id="pixel-snow-bg" class="pixel-snow-bg" aria-hidden="true"></div>
+
     <header class="top-bar">
         <div class="brand-cluster">
             <span class="brand-tag">Real-Time Pet Commitment Simulator</span>
@@ -214,6 +217,7 @@
         </div>
     </div>
 
+    <script src="{{ url_for('static', filename='js/pixel-snow.js') }}"></script>
     <script src="{{ url_for('static', filename='js/game.js') }}"></script>
 </body>
 </html>
