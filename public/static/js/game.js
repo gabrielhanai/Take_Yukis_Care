@@ -40,6 +40,14 @@ let walkTickCount = 0;
 let totalWalkSecondsToday = 0;
 let unsavedWalkSeconds = 0;
 
+// Sends the browser's time zone to the server, so pee/poop times follow the player's own clock.
+try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz) document.cookie = `yuki_tz=${tz}; path=/; max-age=31536000; samesite=lax`;
+} catch (err) {
+    console.warn("Could not read the browser time zone:", err);
+}
+
 // 3. DOM & TIME HELPERS
 const $ = (id) => document.getElementById(id);
 
@@ -590,5 +598,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     startSpeechCycle();
     await fetchGameState();
     startLocalClockTicker();
-    setInterval(fetchGameState, 3000);
+    // The clock and timers tick locally, so the server is only re-synced every 15s,
+    // and not at all while the tab is hidden (keeps the free hosting quota low).
+    setInterval(() => {
+        if (!document.hidden) fetchGameState();
+    }, 15000);
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) fetchGameState();
+    });
 });

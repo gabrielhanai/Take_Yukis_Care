@@ -1,0 +1,8 @@
+# Local databases (production uses Neon/Postgres)
+*.db
+*.db-shm
+*.db-wal
+__pycache__/
+.venv/
+.vercel
+.env*

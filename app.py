@@ -1,13 +1,26 @@
 import os
+import re
 import sqlite3
-from datetime import datetime, date, time, timedelta
-from flask import Flask, render_template, jsonify, request, send_from_directory, redirect, url_for
+import uuid
+from datetime import datetime, date, time, timedelta, timezone
+from urllib.parse import unquote
+from zoneinfo import ZoneInfo
+from flask import Flask, g, render_template, jsonify, request, send_from_directory, redirect, url_for
 
 # 1. CONFIGURATION & CONSTANTS
-app = Flask(__name__)
+app = Flask(__name__, static_folder="public/static", static_url_path="/static")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "yukicare.db")
-ASSETS_DIR = os.path.join(BASE_DIR, "assets")
+ASSETS_DIR = os.path.join(BASE_DIR, "public", "assets")
+
+# Production (Vercel) uses Postgres (Neon) through DATABASE_URL; local runs fall back to SQLite.
+DATABASE_URL = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
+SQLITE_PATH = os.path.join(BASE_DIR, "yukicare_local.db")
+
+# Each browser gets its own game through this cookie (no login).
+PLAYER_COOKIE = "yuki_pid"
+TZ_COOKIE = "yuki_tz"
+COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 2
+UUID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 SCHEDULED_WASTES = [
     ("pee_10", "pee", 10, 0, "10:00 AM Pee"),
@@ -19,39 +32,85 @@ SCHEDULED_KEYS = {w[0] for w in SCHEDULED_WASTES}
 CANONICAL_TIMES = {k: f"{h:02d}:{m:02d}" for k, _, h, m, _ in SCHEDULED_WASTES}
 
 
-# 2. DATABASE & SIMULATED CLOCK
+# 2. DATABASE, PLAYER & SIMULATED CLOCK
+class DB:
+    """Thin wrapper so the same SQL (with ? placeholders) runs on SQLite and Postgres."""
+
+    def __init__(self):
+        self.pg = bool(DATABASE_URL)
+        if self.pg:
+            import psycopg
+            from psycopg.rows import dict_row
+            self.conn = psycopg.connect(DATABASE_URL, row_factory=dict_row)
+        else:
+            # timeout=15 prevents "database is locked" errors during concurrent 3s polling + button clicks
+            self.conn = sqlite3.connect(SQLITE_PATH, timeout=15.0)
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA journal_mode=WAL;")
+            self.conn.execute("PRAGMA busy_timeout=15000;")
+
+    def execute(self, sql, params=()):
+        if self.pg:
+            sql = sql.replace("?", "%s")
+        return self.conn.execute(sql, params)
+
+    def commit(self):
+        self.conn.commit()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is None:
+            self.conn.commit()
+        else:
+            self.conn.rollback()
+        self.conn.close()
+
+
 def get_db():
-    # timeout=15 prevents "database is locked" errors during concurrent 3s polling + button clicks
-    conn = sqlite3.connect(DB_PATH, timeout=15.0)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA busy_timeout=15000;")
-    return conn
+    return DB()
+
+
+_schema_ready = False
 
 
 def init_db():
+    """Creates the tables once per process (cheap no-op afterwards)."""
+    global _schema_ready
+    if _schema_ready:
+        return
     with get_db() as conn:
-        conn.executescript("""
+        serial = "BIGSERIAL PRIMARY KEY" if conn.pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS player (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
+                id TEXT PRIMARY KEY,
                 child_name TEXT DEFAULT 'Future Dog Owner',
                 welcomed INTEGER DEFAULT 0,
                 streak INTEGER DEFAULT 0,
                 best_streak INTEGER DEFAULT 0,
-                current_date TEXT,
+                game_date TEXT,
+                tz TEXT DEFAULT 'UTC',
                 streak_broken_reason TEXT DEFAULT NULL,
-                simulated_minutes_offset INTEGER DEFAULT 0,
-                simulated_seconds_offset INTEGER DEFAULT 0
-            );
+                simulated_seconds_offset INTEGER DEFAULT 0,
+                created_at TEXT
+            )
+        """)
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS daily_progress (
-                day_date TEXT PRIMARY KEY,
+                player_id TEXT NOT NULL,
+                day_date TEXT NOT NULL,
                 feed_count INTEGER DEFAULT 0,
                 last_feed_ts TEXT DEFAULT NULL,
                 walk_seconds INTEGER DEFAULT 0,
-                day_completed INTEGER DEFAULT 0
-            );
+                day_completed INTEGER DEFAULT 0,
+                PRIMARY KEY (player_id, day_date)
+            )
+        """)
+        conn.execute(f"""
             CREATE TABLE IF NOT EXISTS waste_events (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {serial},
+                player_id TEXT NOT NULL,
                 day_date TEXT,
                 waste_key TEXT,
                 waste_type TEXT,
@@ -59,66 +118,120 @@ def init_db():
                 cleaned INTEGER DEFAULT 0,
                 cleaned_at TEXT DEFAULT NULL,
                 failed INTEGER DEFAULT 0,
-                UNIQUE(day_date, waste_key)
-            );
-        """)
-        cols = {r["name"] for r in conn.execute("PRAGMA table_info(player)").fetchall()}
-        if "simulated_seconds_offset" not in cols:
-            conn.execute("ALTER TABLE player ADD COLUMN simulated_seconds_offset INTEGER DEFAULT 0")
-            conn.execute(
-                "UPDATE player SET simulated_seconds_offset = COALESCE(simulated_minutes_offset, 0) * 60 WHERE id = 1"
+                UNIQUE (player_id, day_date, waste_key)
             )
+        """)
+    _schema_ready = True
 
-        conn.execute(
-            "INSERT OR IGNORE INTO player (id, current_date) VALUES (1, ?)",
-            (date.today().isoformat(),)
+
+def zone(name):
+    """ZoneInfo for a valid IANA name; plain UTC otherwise (works even without tzdata)."""
+    try:
+        return ZoneInfo(name)
+    except Exception:
+        return timezone.utc
+
+
+def valid_tz(name):
+    try:
+        ZoneInfo(name)
+        return True
+    except Exception:
+        return False
+
+
+@app.before_request
+def identify_player():
+    pid = request.cookies.get(PLAYER_COOKIE, "")
+    g.new_player_cookie = not UUID_RE.match(pid)
+    g.pid = uuid.uuid4().hex if g.new_player_cookie else pid
+    tz = unquote(request.cookies.get(TZ_COOKIE, ""))
+    g.browser_tz = tz if tz and valid_tz(tz) else None
+    g.tz = g.browser_tz or "UTC"
+
+
+@app.after_request
+def store_player_cookie(response):
+    if getattr(g, "new_player_cookie", False):
+        response.set_cookie(
+            PLAYER_COOKIE, g.pid, max_age=COOKIE_MAX_AGE, httponly=True,
+            samesite="Lax", secure=bool(os.environ.get("VERCEL"))
         )
-        conn.commit()
+    return response
+
+
+def ensure_player(conn):
+    """Creates this browser's player on first use and keeps its time zone in sync with the browser."""
+    tz = g.browser_tz or "UTC"
+    today = datetime.now(zone(tz)).date().isoformat()
+    conn.execute(
+        "INSERT INTO player (id, game_date, tz, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
+        (g.pid, today, tz, datetime.now(timezone.utc).isoformat())
+    )
+    row = conn.execute("SELECT tz FROM player WHERE id = ?", (g.pid,)).fetchone()
+    if g.browser_tz and row["tz"] != g.browser_tz:
+        conn.execute("UPDATE player SET tz = ? WHERE id = ?", (g.browser_tz, g.pid))
+    elif not g.browser_tz and row["tz"] and valid_tz(row["tz"]):
+        g.tz = row["tz"]
+    conn.commit()
+
+
+def real_now():
+    """Wall-clock time in the player's own time zone (naive, like the rest of the game)."""
+    return datetime.now(zone(g.tz)).replace(tzinfo=None)
 
 
 def get_now(conn):
-    row = conn.execute("SELECT simulated_seconds_offset, simulated_minutes_offset FROM player WHERE id = 1").fetchone()
-    if not row:
-        return datetime.now()
-    sec = row["simulated_seconds_offset"]
-    if sec is None:
-        sec = (row["simulated_minutes_offset"] or 0) * 60
-    return datetime.now() + timedelta(seconds=int(sec))
+    row = conn.execute("SELECT simulated_seconds_offset FROM player WHERE id = ?", (g.pid,)).fetchone()
+    sec = (row["simulated_seconds_offset"] or 0) if row else 0
+    return real_now() + timedelta(seconds=int(sec))
 
 
 def set_simulated_datetime(conn, target_dt, update_current_date=True):
-    sec = int(round((target_dt - datetime.now()).total_seconds()))
-    mins = int(round(sec / 60.0))
+    sec = int(round((target_dt - real_now()).total_seconds()))
     if update_current_date:
         conn.execute(
-            "UPDATE player SET simulated_seconds_offset=?, simulated_minutes_offset=?, current_date=? WHERE id=1",
-            (sec, mins, target_dt.date().isoformat())
+            "UPDATE player SET simulated_seconds_offset=?, game_date=? WHERE id=?",
+            (sec, target_dt.date().isoformat(), g.pid)
         )
     else:
-        conn.execute(
-            "UPDATE player SET simulated_seconds_offset=?, simulated_minutes_offset=? WHERE id=1",
-            (sec, mins)
-        )
+        conn.execute("UPDATE player SET simulated_seconds_offset=? WHERE id=?", (sec, g.pid))
 
 
 # 3. GAME RULES & EVALUATION ENGINE
+# Every query is scoped to the current browser's player (g.pid).
+def get_player(conn):
+    return conn.execute("SELECT * FROM player WHERE id = ?", (g.pid,)).fetchone()
+
+
+def get_progress(conn, day_str):
+    return conn.execute(
+        "SELECT * FROM daily_progress WHERE player_id = ? AND day_date = ?", (g.pid, day_str)
+    ).fetchone()
+
+
 def ensure_daily_records(conn, day_str, grace_for_past_events=False):
-    conn.execute("INSERT OR IGNORE INTO daily_progress (day_date) VALUES (?)", (day_str,))
-    conn.execute("DELETE FROM waste_events WHERE waste_key IN ('demo_pee', 'demo_poop')")
+    conn.execute(
+        "INSERT INTO daily_progress (player_id, day_date) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        (g.pid, day_str)
+    )
+    conn.execute(
+        "DELETE FROM waste_events WHERE player_id = ? AND waste_key IN ('demo_pee', 'demo_poop')", (g.pid,)
+    )
     now = get_now(conn)
 
     for w_key, w_type, hr, mn, _ in SCHEDULED_WASTES:
         spawn_dt = datetime.combine(date.fromisoformat(day_str), time(hr, mn))
         if grace_for_past_events and now > spawn_dt + timedelta(minutes=25):
             conn.execute("""
-                INSERT OR IGNORE INTO waste_events (day_date, waste_key, waste_type, spawn_time, cleaned, cleaned_at, failed)
-                VALUES (?, ?, ?, ?, 1, ?, 0)
-            """, (day_str, w_key, w_type, spawn_dt.isoformat(), now.isoformat()))
+                INSERT INTO waste_events (player_id, day_date, waste_key, waste_type, spawn_time, cleaned, cleaned_at, failed)
+                VALUES (?, ?, ?, ?, ?, 1, ?, 0) ON CONFLICT DO NOTHING
+            """, (g.pid, day_str, w_key, w_type, spawn_dt.isoformat(), now.isoformat()))
         else:
             conn.execute("""
-                INSERT OR IGNORE INTO waste_events (day_date, waste_key, waste_type, spawn_time)
-                VALUES (?, ?, ?, ?)
-            """, (day_str, w_key, w_type, spawn_dt.isoformat()))
+                INSERT INTO waste_events (player_id, day_date, waste_key, waste_type, spawn_time)
+                VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+            """, (g.pid, day_str, w_key, w_type, spawn_dt.isoformat()))
     conn.commit()
 
 
@@ -132,25 +245,23 @@ def restart_current_day_cleanly(conn):
     today_str = now.date().isoformat()
 
     conn.execute(
-        "UPDATE player SET streak_broken_reason = NULL, current_date = ? WHERE id = 1",
-        (today_str,)
+        "UPDATE player SET streak_broken_reason = NULL, game_date = ? WHERE id = ?",
+        (today_str, g.pid)
     )
     conn.execute("""
-        INSERT INTO daily_progress (day_date, feed_count, last_feed_ts, walk_seconds, day_completed)
-        VALUES (?, 0, NULL, 0, 0)
-        ON CONFLICT(day_date) DO UPDATE SET
-            feed_count = CASE WHEN day_completed = 1 THEN feed_count ELSE feed_count END,
-            day_completed = 0
-    """, (today_str,))
+        INSERT INTO daily_progress (player_id, day_date, feed_count, last_feed_ts, walk_seconds, day_completed)
+        VALUES (?, ?, 0, NULL, 0, 0)
+        ON CONFLICT (player_id, day_date) DO UPDATE SET day_completed = 0
+    """, (g.pid, today_str))
 
     # If fasting window was what broke the streak, reset last_feed_ts safely so it doesn't re-trigger
-    prog = conn.execute("SELECT * FROM daily_progress WHERE day_date = ?", (today_str,)).fetchone()
+    prog = get_progress(conn, today_str)
     if prog and 0 < prog["feed_count"] < 3 and prog["last_feed_ts"]:
         elapsed = (now - datetime.fromisoformat(prog["last_feed_ts"])).total_seconds()
         if elapsed > 8 * 3600 or elapsed < 0:
             conn.execute(
-                "UPDATE daily_progress SET last_feed_ts = ? WHERE day_date = ?",
-                ((now - timedelta(hours=4, minutes=1)).isoformat(), today_str)
+                "UPDATE daily_progress SET last_feed_ts = ? WHERE player_id = ? AND day_date = ?",
+                ((now - timedelta(hours=4, minutes=1)).isoformat(), g.pid, today_str)
             )
 
     ensure_daily_records(conn, today_str, grace_for_past_events=True)
@@ -162,73 +273,86 @@ def restart_current_day_cleanly(conn):
             conn.execute("""
                 UPDATE waste_events
                 SET spawn_time = ?, cleaned = 1, cleaned_at = COALESCE(cleaned_at, ?), failed = 0
-                WHERE day_date = ? AND waste_key = ? AND (failed = 1 OR cleaned = 0)
-            """, (dt.isoformat(), now.isoformat(), today_str, w_key))
+                WHERE player_id = ? AND day_date = ? AND waste_key = ? AND (failed = 1 OR cleaned = 0)
+            """, (dt.isoformat(), now.isoformat(), g.pid, today_str, w_key))
         else:
             conn.execute("""
                 UPDATE waste_events
                 SET spawn_time = ?, failed = 0
-                WHERE day_date = ? AND waste_key = ? AND failed = 1
-            """, (dt.isoformat(), today_str, w_key))
+                WHERE player_id = ? AND day_date = ? AND waste_key = ? AND failed = 1
+            """, (dt.isoformat(), g.pid, today_str, w_key))
 
     conn.commit()
 
 
 def reset_streak(conn, reason):
-    conn.execute("UPDATE player SET streak = 0, streak_broken_reason = ? WHERE id = 1", (reason,))
+    conn.execute("UPDATE player SET streak = 0, streak_broken_reason = ? WHERE id = ?", (reason, g.pid))
     conn.commit()
 
 
 def check_and_award_day_completion(conn, day_str):
-    prog = conn.execute("SELECT * FROM daily_progress WHERE day_date = ?", (day_str,)).fetchone()
+    prog = get_progress(conn, day_str)
     if not prog or prog["day_completed"] == 1:
         return
 
     wastes = [
-        w for w in conn.execute("SELECT * FROM waste_events WHERE day_date = ?", (day_str,)).fetchall()
+        w for w in conn.execute(
+            "SELECT * FROM waste_events WHERE player_id = ? AND day_date = ?", (g.pid, day_str)
+        ).fetchall()
         if w["waste_key"] in SCHEDULED_KEYS
     ]
     all_cleaned = len(wastes) == 4 and all(w["cleaned"] == 1 and w["failed"] == 0 for w in wastes)
 
     if prog["feed_count"] >= 3 and prog["walk_seconds"] >= 900 and all_cleaned:
-        conn.execute("UPDATE daily_progress SET day_completed = 1 WHERE day_date = ?", (day_str,))
         conn.execute(
-            "UPDATE player SET streak = streak + 1, best_streak = MAX(best_streak, streak + 1) WHERE id = 1"
+            "UPDATE daily_progress SET day_completed = 1 WHERE player_id = ? AND day_date = ?", (g.pid, day_str)
         )
+        conn.execute("""
+            UPDATE player SET streak = streak + 1,
+            best_streak = CASE WHEN best_streak > streak + 1 THEN best_streak ELSE streak + 1 END
+            WHERE id = ?
+        """, (g.pid,))
         conn.commit()
 
 
 def evaluate_game_rules(conn):
     now = get_now(conn)
     today_str = now.date().isoformat()
-    player = conn.execute("SELECT * FROM player WHERE id = 1").fetchone()
+    player = get_player(conn)
     if not player:
         return
 
     # Do not penalize players who haven't even completed the initial welcome screen yet
     if not bool(player["welcomed"]):
-        conn.execute("UPDATE player SET current_date = ?, streak_broken_reason = NULL WHERE id = 1", (today_str,))
+        conn.execute(
+            "UPDATE player SET game_date = ?, streak_broken_reason = NULL WHERE id = ?", (today_str, g.pid)
+        )
         ensure_daily_records(conn, today_str, grace_for_past_events=True)
         for w_key, _, hr, mn, _ in SCHEDULED_WASTES:
             dt = datetime.combine(now.date(), time(hr, mn))
             if now > dt + timedelta(minutes=25):
                 conn.execute("""
                     UPDATE waste_events SET cleaned = 1, cleaned_at = ?, failed = 0
-                    WHERE day_date = ? AND waste_key = ?
-                """, (now.isoformat(), today_str, w_key))
+                    WHERE player_id = ? AND day_date = ? AND waste_key = ?
+                """, (now.isoformat(), g.pid, today_str, w_key))
         conn.commit()
         return
 
-    stored_date = player["current_date"]
+    stored_date = player["game_date"]
 
     if stored_date != today_str:
-        conn.execute("UPDATE waste_events SET failed = 1 WHERE day_date = ? AND cleaned = 0", (stored_date,))
+        conn.execute(
+            "UPDATE waste_events SET failed = 1 WHERE player_id = ? AND day_date = ? AND cleaned = 0",
+            (g.pid, stored_date)
+        )
         conn.commit()
         check_and_award_day_completion(conn, stored_date)
 
-        prev = conn.execute("SELECT * FROM daily_progress WHERE day_date = ?", (stored_date,)).fetchone()
+        prev = get_progress(conn, stored_date)
         if prev and prev["day_completed"] == 0:
-            prev_wastes = conn.execute("SELECT * FROM waste_events WHERE day_date = ?", (stored_date,)).fetchall()
+            prev_wastes = conn.execute(
+                "SELECT * FROM waste_events WHERE player_id = ? AND day_date = ?", (g.pid, stored_date)
+            ).fetchall()
             cleaned_ok = sum(1 for w in prev_wastes if w["cleaned"] == 1 and w["failed"] == 0 and w["waste_key"] in SCHEDULED_KEYS)
             missing = []
             if prev["feed_count"] < 3:
@@ -242,20 +366,20 @@ def evaluate_game_rules(conn):
                 f"Day {stored_date} ended at 00:00 without completing: {', '.join(missing) or 'all daily tasks'}. Your streak has been reset to 0!"
             )
 
-        conn.execute("UPDATE player SET current_date = ? WHERE id = 1", (today_str,))
+        conn.execute("UPDATE player SET game_date = ? WHERE id = ?", (today_str, g.pid))
         conn.execute("""
-            INSERT INTO daily_progress (day_date, feed_count, last_feed_ts, walk_seconds, day_completed)
-            VALUES (?, 0, NULL, 0, 0)
-            ON CONFLICT(day_date) DO UPDATE SET feed_count=0, last_feed_ts=NULL, walk_seconds=0, day_completed=0
-        """, (today_str,))
-        conn.execute("DELETE FROM waste_events WHERE day_date = ?", (today_str,))
+            INSERT INTO daily_progress (player_id, day_date, feed_count, last_feed_ts, walk_seconds, day_completed)
+            VALUES (?, ?, 0, NULL, 0, 0)
+            ON CONFLICT (player_id, day_date) DO UPDATE SET feed_count=0, last_feed_ts=NULL, walk_seconds=0, day_completed=0
+        """, (g.pid, today_str))
+        conn.execute("DELETE FROM waste_events WHERE player_id = ? AND day_date = ?", (g.pid, today_str))
         conn.commit()
 
     ensure_daily_records(conn, today_str)
-    prog = conn.execute("SELECT * FROM daily_progress WHERE day_date = ?", (today_str,)).fetchone()
+    prog = get_progress(conn, today_str)
     wastes = conn.execute(
-        "SELECT * FROM waste_events WHERE day_date = ? ORDER BY spawn_time ASC",
-        (today_str,)
+        "SELECT * FROM waste_events WHERE player_id = ? AND day_date = ? ORDER BY spawn_time ASC",
+        (g.pid, today_str)
     ).fetchall()
 
     for w in wastes:
@@ -275,8 +399,8 @@ def evaluate_game_rules(conn):
                 "More than 8 hours passed between Yuki's meals! Dogs need regular feeding schedules."
             )
             conn.execute(
-                "UPDATE daily_progress SET last_feed_ts = ? WHERE day_date = ?",
-                (now.isoformat(), today_str)
+                "UPDATE daily_progress SET last_feed_ts = ? WHERE player_id = ? AND day_date = ?",
+                (now.isoformat(), g.pid, today_str)
             )
             conn.commit()
 
@@ -284,38 +408,49 @@ def evaluate_game_rules(conn):
 
 
 def reset_day_state_to_real_clock(conn, reset_account=False):
-    real_now = datetime.now()
-    today_str = real_now.date().isoformat()
+    now_real = real_now()
+    today_str = now_real.date().isoformat()
 
     if reset_account:
-        conn.execute("DELETE FROM daily_progress")
-        conn.execute("DELETE FROM waste_events")
+        conn.execute("DELETE FROM daily_progress WHERE player_id = ?", (g.pid,))
+        conn.execute("DELETE FROM waste_events WHERE player_id = ?", (g.pid,))
         conn.execute("""
             UPDATE player SET child_name='Future Dog Owner', welcomed=0, streak=0, best_streak=0,
-            current_date=?, streak_broken_reason=NULL, simulated_minutes_offset=0, simulated_seconds_offset=0 WHERE id=1
-        """, (today_str,))
+            game_date=?, streak_broken_reason=NULL, simulated_seconds_offset=0 WHERE id=?
+        """, (today_str, g.pid))
     else:
         conn.execute("""
-            UPDATE player SET simulated_minutes_offset=0, simulated_seconds_offset=0,
-            streak_broken_reason=NULL, current_date=? WHERE id=1
-        """, (today_str,))
-        conn.execute("DELETE FROM daily_progress WHERE day_date != ?", (today_str,))
-        conn.execute("DELETE FROM waste_events WHERE day_date != ? OR waste_key IN ('demo_pee', 'demo_poop')", (today_str,))
+            UPDATE player SET simulated_seconds_offset=0, streak_broken_reason=NULL, game_date=? WHERE id=?
+        """, (today_str, g.pid))
+        conn.execute("DELETE FROM daily_progress WHERE player_id = ? AND day_date != ?", (g.pid, today_str))
+        conn.execute(
+            "DELETE FROM waste_events WHERE player_id = ? AND (day_date != ? OR waste_key IN ('demo_pee', 'demo_poop'))",
+            (g.pid, today_str)
+        )
 
     conn.commit()
     ensure_daily_records(conn, today_str, grace_for_past_events=True)
     conn.execute(
-        "UPDATE daily_progress SET feed_count=0, last_feed_ts=NULL, walk_seconds=0, day_completed=0 WHERE day_date=?",
-        (today_str,)
+        "UPDATE daily_progress SET feed_count=0, last_feed_ts=NULL, walk_seconds=0, day_completed=0 WHERE player_id=? AND day_date=?",
+        (g.pid, today_str)
     )
 
     for w_key, _, hr, mn, _ in SCHEDULED_WASTES:
-        dt = datetime.combine(real_now.date(), time(hr, mn))
-        past_grace = real_now > dt + timedelta(minutes=25)
+        dt = datetime.combine(now_real.date(), time(hr, mn))
+        past_grace = now_real > dt + timedelta(minutes=25)
         conn.execute("""
-            UPDATE waste_events SET spawn_time=?, cleaned=?, cleaned_at=?, failed=0 WHERE day_date=? AND waste_key=?
-        """, (dt.isoformat(), 1 if past_grace else 0, real_now.isoformat() if past_grace else None, today_str, w_key))
+            UPDATE waste_events SET spawn_time=?, cleaned=?, cleaned_at=?, failed=0
+            WHERE player_id=? AND day_date=? AND waste_key=?
+        """, (dt.isoformat(), 1 if past_grace else 0, now_real.isoformat() if past_grace else None, g.pid, today_str, w_key))
     conn.commit()
+
+
+def open_game():
+    """Opens a connection with the schema and this browser's player ready."""
+    init_db()
+    conn = get_db()
+    ensure_player(conn)
+    return conn
 
 
 # 4. ROUTES & API ENDPOINTS
@@ -326,15 +461,13 @@ def serve_assets(filename):
 
 @app.route("/")
 def index():
-    init_db()
     return render_template("index.html")
 
 
 @app.route("/certificate")
 def certificate():
-    init_db()
-    with get_db() as conn:
-        player = conn.execute("SELECT * FROM player WHERE id = 1").fetchone()
+    with open_game() as conn:
+        player = get_player(conn)
         sim_now = get_now(conn)
     if not player or max(player["streak"], player["best_streak"]) < 100:
         return redirect(url_for("index"))
@@ -350,16 +483,15 @@ def certificate():
 
 @app.route("/api/state", methods=["GET"])
 def api_state():
-    init_db()
-    with get_db() as conn:
+    with open_game() as conn:
         evaluate_game_rules(conn)
         now = get_now(conn)
         today_str = now.date().isoformat()
-        player = conn.execute("SELECT * FROM player WHERE id = 1").fetchone()
-        prog = conn.execute("SELECT * FROM daily_progress WHERE day_date = ?", (today_str,)).fetchone()
+        player = get_player(conn)
+        prog = get_progress(conn, today_str)
         wastes_rows = conn.execute(
-            "SELECT * FROM waste_events WHERE day_date = ? ORDER BY spawn_time ASC",
-            (today_str,)
+            "SELECT * FROM waste_events WHERE player_id = ? AND day_date = ? ORDER BY spawn_time ASC",
+            (g.pid, today_str)
         ).fetchall()
 
     active_wastes, schedule_status = [], []
@@ -433,12 +565,11 @@ def api_state():
 
 @app.route("/api/welcome", methods=["POST"])
 def api_welcome():
-    init_db()
     data = request.get_json(silent=True) or {}
     name = (data.get("child_name") or "Future Dog Owner").strip()[:35] or "Future Dog Owner"
-    with get_db() as conn:
-        was_welcomed = bool(conn.execute("SELECT welcomed FROM player WHERE id = 1").fetchone()["welcomed"])
-        conn.execute("UPDATE player SET welcomed = 1, child_name = ? WHERE id = 1", (name,))
+    with open_game() as conn:
+        was_welcomed = bool(get_player(conn)["welcomed"])
+        conn.execute("UPDATE player SET welcomed = 1, child_name = ? WHERE id = ?", (name, g.pid))
         if not was_welcomed:
             restart_current_day_cleanly(conn)
         conn.commit()
@@ -447,8 +578,7 @@ def api_welcome():
 
 @app.route("/api/dismiss_alert", methods=["POST"])
 def api_dismiss_alert():
-    init_db()
-    with get_db() as conn:
+    with open_game() as conn:
         # Cleanly acknowledge and reset overdue/failed blockers for today so the modal never re-locks
         restart_current_day_cleanly(conn)
         evaluate_game_rules(conn)
@@ -457,12 +587,11 @@ def api_dismiss_alert():
 
 @app.route("/api/feed", methods=["POST"])
 def api_feed():
-    init_db()
-    with get_db() as conn:
+    with open_game() as conn:
         evaluate_game_rules(conn)
         now = get_now(conn)
         today_str = now.date().isoformat()
-        prog = conn.execute("SELECT * FROM daily_progress WHERE day_date = ?", (today_str,)).fetchone()
+        prog = get_progress(conn, today_str)
 
         if prog["feed_count"] >= 3:
             return jsonify({"ok": False, "error": "Yuki has already been fed 3 times today!"}), 400
@@ -476,8 +605,8 @@ def api_feed():
                 }), 400
 
         conn.execute(
-            "UPDATE daily_progress SET feed_count = feed_count + 1, last_feed_ts = ? WHERE day_date = ?",
-            (now.isoformat(), today_str)
+            "UPDATE daily_progress SET feed_count = feed_count + 1, last_feed_ts = ? WHERE player_id = ? AND day_date = ?",
+            (now.isoformat(), g.pid, today_str)
         )
         conn.commit()
         evaluate_game_rules(conn)
@@ -486,16 +615,25 @@ def api_feed():
 
 @app.route("/api/clean", methods=["POST"])
 def api_clean():
-    init_db()
-    waste_id = (request.get_json(silent=True) or {}).get("waste_id")
-    with get_db() as conn:
+    raw_id = (request.get_json(silent=True) or {}).get("waste_id")
+    try:
+        waste_id = int(raw_id) if raw_id is not None else None
+    except (TypeError, ValueError):
+        waste_id = None
+    with open_game() as conn:
         evaluate_game_rules(conn)
         now = get_now(conn)
         today_str = now.date().isoformat()
         rows = (
-            conn.execute("SELECT * FROM waste_events WHERE id = ? AND day_date = ?", (waste_id, today_str)).fetchall()
+            conn.execute(
+                "SELECT * FROM waste_events WHERE id = ? AND player_id = ? AND day_date = ?",
+                (waste_id, g.pid, today_str)
+            ).fetchall()
             if waste_id
-            else conn.execute("SELECT * FROM waste_events WHERE day_date = ? AND cleaned = 0", (today_str,)).fetchall()
+            else conn.execute(
+                "SELECT * FROM waste_events WHERE player_id = ? AND day_date = ? AND cleaned = 0",
+                (g.pid, today_str)
+            ).fetchall()
         )
 
         cleaned, late = 0, 0
@@ -504,8 +642,8 @@ def api_clean():
             if now >= spawn_dt and w["cleaned"] == 0:
                 is_late = (w["failed"] == 1) or ((now - spawn_dt).total_seconds() > 1800)
                 conn.execute(
-                    "UPDATE waste_events SET cleaned=1, failed=?, cleaned_at=? WHERE id=?",
-                    (1 if is_late else 0, now.isoformat(), w["id"])
+                    "UPDATE waste_events SET cleaned=1, failed=?, cleaned_at=? WHERE id=? AND player_id=?",
+                    (1 if is_late else 0, now.isoformat(), w["id"], g.pid)
                 )
                 cleaned += 1
                 late += int(is_late)
@@ -520,30 +658,30 @@ def api_clean():
 
 @app.route("/api/walk_progress", methods=["POST"])
 def api_walk_progress():
-    init_db()
     raw_sec = (request.get_json(silent=True) or {}).get("seconds", 0)
     try:
         add_sec = max(0, min(int(raw_sec), 30))
     except (TypeError, ValueError):
         add_sec = 0
 
-    with get_db() as conn:
+    with open_game() as conn:
         evaluate_game_rules(conn)
         today_str = get_now(conn).date().isoformat()
-        conn.execute(
-            "UPDATE daily_progress SET walk_seconds = MIN(900, walk_seconds + ?) WHERE day_date = ?",
-            (add_sec, today_str)
-        )
+        conn.execute("""
+            UPDATE daily_progress
+            SET walk_seconds = CASE WHEN walk_seconds + ? > 900 THEN 900 ELSE walk_seconds + ? END
+            WHERE player_id = ? AND day_date = ?
+        """, (add_sec, add_sec, g.pid, today_str))
         conn.commit()
         evaluate_game_rules(conn)
     return jsonify({"ok": True})
 
 
+# Testing controls (kept on purpose for now; each one only touches the caller's own game).
 @app.route("/api/demo", methods=["POST"])
 def api_demo():
-    init_db()
     action = (request.get_json(silent=True) or {}).get("action")
-    with get_db() as conn:
+    with open_game() as conn:
         now = get_now(conn)
         today_str = now.date().isoformat()
         ensure_daily_records(conn, today_str)
@@ -557,13 +695,13 @@ def api_demo():
             if next_dt:
                 set_simulated_datetime(conn, next_dt, update_current_date=True)
                 new_now = get_now(conn)
-                prog = conn.execute("SELECT * FROM daily_progress WHERE day_date = ?", (today_str,)).fetchone()
+                prog = get_progress(conn, today_str)
                 if prog and 0 < prog["feed_count"] < 3 and prog["last_feed_ts"]:
                     elapsed = (new_now - datetime.fromisoformat(prog["last_feed_ts"])).total_seconds()
                     if elapsed > 7.5 * 3600 or elapsed < 0:
                         conn.execute(
-                            "UPDATE daily_progress SET last_feed_ts = ? WHERE day_date = ?",
-                            ((new_now - timedelta(hours=4, minutes=1)).isoformat(), today_str)
+                            "UPDATE daily_progress SET last_feed_ts = ? WHERE player_id = ? AND day_date = ?",
+                            ((new_now - timedelta(hours=4, minutes=1)).isoformat(), g.pid, today_str)
                         )
             else:
                 tmrw = datetime.combine(
@@ -573,26 +711,30 @@ def api_demo():
                 set_simulated_datetime(conn, tmrw, update_current_date=False)
 
         elif action == "ready_next_meal":
-            prog = conn.execute("SELECT * FROM daily_progress WHERE day_date = ?", (today_str,)).fetchone()
+            prog = get_progress(conn, today_str)
             if prog:
                 if prog["feed_count"] >= 3:
                     conn.execute(
-                        "UPDATE daily_progress SET feed_count=0, last_feed_ts=NULL, day_completed=0 WHERE day_date=?",
-                        (today_str,)
+                        "UPDATE daily_progress SET feed_count=0, last_feed_ts=NULL, day_completed=0 WHERE player_id=? AND day_date=?",
+                        (g.pid, today_str)
                     )
                 elif prog["feed_count"] > 0:
                     conn.execute(
-                        "UPDATE daily_progress SET last_feed_ts=? WHERE day_date=?",
-                        ((now - timedelta(hours=4, minutes=1)).isoformat(), today_str)
+                        "UPDATE daily_progress SET last_feed_ts=? WHERE player_id=? AND day_date=?",
+                        ((now - timedelta(hours=4, minutes=1)).isoformat(), g.pid, today_str)
                     )
-                conn.execute("UPDATE player SET streak_broken_reason = NULL WHERE id = 1")
+                conn.execute("UPDATE player SET streak_broken_reason = NULL WHERE id = ?", (g.pid,))
 
         elif action == "finish_walk":
-            conn.execute("UPDATE daily_progress SET walk_seconds = 900 WHERE day_date = ?", (today_str,))
-        elif action == "set_streak_100":
             conn.execute(
-                "UPDATE player SET streak = 100, best_streak = MAX(best_streak, 100), streak_broken_reason = NULL WHERE id = 1"
+                "UPDATE daily_progress SET walk_seconds = 900 WHERE player_id = ? AND day_date = ?", (g.pid, today_str)
             )
+        elif action == "set_streak_100":
+            conn.execute("""
+                UPDATE player SET streak = 100,
+                best_streak = CASE WHEN best_streak > 100 THEN best_streak ELSE 100 END,
+                streak_broken_reason = NULL WHERE id = ?
+            """, (g.pid,))
         elif action == "reset_time":
             reset_day_state_to_real_clock(conn, reset_account=False)
         elif action == "hard_reset_account":
@@ -604,5 +746,4 @@ def api_demo():
 
 
 if __name__ == "__main__":
-    init_db()
     app.run(debug=True, port=5000)
