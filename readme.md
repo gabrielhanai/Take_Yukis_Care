@@ -4,6 +4,12 @@
 
 Take Yuki's Care runs on the real clock. Meals, cleaning and walks happen at real times of day, just like with a real dog. Keep it up for 100 consecutive days and you unlock a printable certificate to show your parents that you are ready for a pet of your own.
 
+## Trailer
+
+[![Watch the trailer](docs/trailer-poster.png)](docs/trailer.mp4)
+
+*Click the image to watch the 20-second trailer (made with [Remotion](https://www.remotion.dev)).*
+
 ## How to play
 
 Every day, complete the three daily protocols:
