@@ -1,9 +1,13 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="{{ lang }}" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Take Yuki's Care</title>
+    <script>
+        // Applies the saved theme before the page paints (no flash of the wrong theme)
+        try { if (localStorage.getItem("yuki_theme") === "light") document.documentElement.removeAttribute("data-theme"); } catch (e) {}
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
@@ -15,25 +19,39 @@
 
     <header class="top-bar">
         <div class="brand-cluster">
-            <span class="brand-tag">Real-Time Pet Commitment Simulator</span>
+            <span class="brand-tag">{{ t('brand_tag') }}</span>
             <h1>Take Yuki's Care</h1>
         </div>
 
         <div class="telemetry-strip">
             <div class="telemetry-module streak-module">
-                <span class="telemetry-label">Active Streak</span>
-                <span class="telemetry-value"><span id="streak-count">0</span> / 100 DAYS</span>
+                <span class="telemetry-label">{{ t('active_streak') }}</span>
+                <span class="telemetry-value"><span id="streak-count">0</span> {{ t('days_total') }}</span>
             </div>
             <div class="telemetry-module">
-                <span class="telemetry-label">System Clock</span>
+                <span class="telemetry-label">{{ t('system_clock') }}</span>
                 <span class="telemetry-value" id="game-clock">--:--:--</span>
             </div>
-            <button id="btn-theme-toggle" class="tactile-btn" type="button" aria-label="Toggle light and dark mode" title="Switch between Dark and Light mode">
-                <span id="theme-toggle-icon" aria-hidden="true">☀️</span>
-                <span id="theme-toggle-label">LIGHT MODE</span>
+            <button id="btn-theme-toggle" class="tactile-btn icon-btn" type="button" aria-label="{{ t('theme_aria') }}" title="{{ t('theme_aria') }}">
+                <!-- Icons: Lucide (lucide.dev), ISC license -->
+                <svg class="btn-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a7 7 0 1 0 10 10"/></svg>
+                <span id="theme-toggle-label" class="btn-label">LIGHT MODE</span>
             </button>
-            <button id="btn-open-guide" class="tactile-btn" title="Read care rules and edit caretaker name">HANDBOOK</button>
-            <a id="cert-btn" href="/certificate" class="tactile-btn btn-amber hidden">VIEW CERTIFICATE</a>
+            <div class="lang-picker">
+                <button id="btn-lang" class="tactile-btn icon-btn" type="button" aria-label="{{ t('language_aria') }}" title="{{ t('language_aria') }}" aria-haspopup="true" aria-expanded="false" aria-controls="lang-menu">
+                    <svg class="btn-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
+                    <span class="btn-label">{{ lang_codes[lang] }}</span>
+                </button>
+                <ul id="lang-menu" class="lang-menu hidden" role="menu">
+                    {% for code, name in langs.items() %}
+                    <li role="none">
+                        <button type="button" role="menuitemradio" class="lang-option{% if code == lang %} is-current{% endif %}" data-lang="{{ code }}" aria-checked="{{ 'true' if code == lang else 'false' }}" lang="{{ code }}">{{ name }}</button>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+            <button id="btn-open-guide" class="tactile-btn" title="{{ t('handbook_tip') }}">{{ t('handbook') }}</button>
+            <a id="cert-btn" href="/certificate" class="tactile-btn btn-amber hidden">{{ t('view_certificate') }}</a>
         </div>
     </header>
 
@@ -44,22 +62,22 @@
                     <div class="viewport-status-strip">
                         <span class="location-indicator">
                             <span class="led-dot"></span>
-                            <span id="location-title">YUKI'S ROOM</span>
+                            <span id="location-title">{{ t('js.room_title') }}</span>
                         </span>
-                        <span class="mood-readout" id="yuki-mood">Status: Calm &amp; Clean</span>
+                        <span class="mood-readout" id="yuki-mood">{{ t('js.status_calm') }}</span>
                     </div>
 
                     <div class="stage-area" id="stage-area">
                         <div class="room-rug" id="room-rug"></div>
-                        <img src="/assets/bowl.png" alt="Yuki's Food Bowl" class="food-bowl-img pixel-sprite" id="food-bowl" title="Yuki's Food Bowl">
+                        <img src="/assets/bowl.png" alt="{{ t('bowl_alt') }}" class="food-bowl-img pixel-sprite" id="food-bowl" title="{{ t('bowl_alt') }}">
                         <div id="waste-layer"></div>
 
                         <div id="yuki-wrapper" class="yuki-wrapper">
-                            <div id="speech-bubble" class="speech-bubble">Ready for today's routine.</div>
-                            <img id="yuki-sprite" src="/assets/Idle/rotations/south.png" alt="Yuki the White Pomeranian" class="pixel-sprite">
+                            <div id="speech-bubble" class="speech-bubble">{{ t('js.say_ready') }}</div>
+                            <img id="yuki-sprite" src="/assets/Idle/rotations/south.png" alt="{{ t('yuki_alt') }}" class="pixel-sprite">
                         </div>
 
-                        <button id="walk-bone" class="walk-bone hidden" type="button" aria-label="Catch the bone">
+                        <button id="walk-bone" class="walk-bone hidden" type="button" aria-label="{{ t('bone_aria') }}">
                             <svg class="walk-bone-svg" viewBox="0 0 22 10" aria-hidden="true" shape-rendering="crispEdges">
                                 <g fill="#17181a"><rect x="3" y="2" width="16" height="6"/><rect x="0" y="0" width="6" height="5"/><rect x="0" y="5" width="6" height="5"/><rect x="1" y="2" width="5" height="6"/><rect x="16" y="0" width="6" height="5"/><rect x="16" y="5" width="6" height="5"/><rect x="16" y="2" width="5" height="6"/></g>
                                 <g fill="#fef9e5"><rect x="4" y="3" width="14" height="4"/><rect x="1" y="1" width="4" height="3"/><rect x="1" y="6" width="4" height="3"/><rect x="2" y="3" width="3" height="4"/><rect x="17" y="1" width="4" height="3"/><rect x="17" y="6" width="4" height="3"/><rect x="17" y="3" width="3" height="4"/></g>
@@ -70,11 +88,11 @@
                         <div id="walk-overlay" class="walk-overlay hidden">
                             <div class="walk-hud">
                                 <div class="walk-hud-header">
-                                    <span class="walk-title">OUTDOOR WALKING SESSION</span>
-                                    <button id="btn-stop-walk" class="tactile-btn btn-compact">Pause &amp; Return</button>
+                                    <span class="walk-title">{{ t('walk_session') }}</span>
+                                    <button id="btn-stop-walk" class="tactile-btn btn-compact">{{ t('pause_return') }}</button>
                                 </div>
                                 <div class="walk-timer-row">
-                                    <span>Session Goal (15 min):</span>
+                                    <span>{{ t('session_goal') }}</span>
                                     <strong id="walk-progress-text">00:00 / 15:00</strong>
                                 </div>
                                 <div class="progress-bar-outer">
@@ -85,21 +103,21 @@
                                     <div class="key-prompt-flex">
                                         <div id="target-key" class="target-key">W</div>
                                         <div class="key-prompt-info">
-                                            <p class="prompt-instruction" id="walk-instruction">Catch the bone to keep pace</p>
+                                            <p class="prompt-instruction" id="walk-instruction">{{ t('js.walk_instr_desktop') }}</p>
                                             <div class="reaction-bar-outer">
                                                 <div id="reaction-bar-fill" class="reaction-bar-fill"></div>
                                             </div>
-                                            <p class="reaction-timer-text">Window: <span id="key-time-left">5.0</span>s</p>
+                                            <p class="reaction-timer-text">{{ t('window_label') }} <span id="key-time-left">5.0</span>s</p>
                                         </div>
                                     </div>
                                 </div>
 
                                 <div id="walk-fail-box" class="walk-fail-box hidden">
-                                    <h3>PACE STOPPED</h3>
-                                    <p>The bone got away (more than 5 seconds), so Yuki sat down to rest.</p>
+                                    <h3>{{ t('pace_stopped') }}</h3>
+                                    <p>{{ t('pace_stopped_desc') }}</p>
                                     <div class="walk-fail-actions">
-                                        <button id="btn-walk-again" class="tactile-btn btn-green btn-compact">Resume Walk</button>
-                                        <button id="btn-walk-back" class="tactile-btn btn-red btn-compact">Return Indoors</button>
+                                        <button id="btn-walk-again" class="tactile-btn btn-green btn-compact">{{ t('resume_walk') }}</button>
+                                        <button id="btn-walk-back" class="tactile-btn btn-red btn-compact">{{ t('return_indoors') }}</button>
                                     </div>
                                 </div>
                             </div>
@@ -109,15 +127,15 @@
 
                 <div class="action-deck">
                     <button id="btn-feed" class="tactile-btn">
-                        <span>FEED MEAL</span>
+                        <span>{{ t('feed_meal') }}</span>
                         <span class="btn-counter" id="feed-btn-count">0/3</span>
                     </button>
                     <button id="btn-clean" class="tactile-btn">
-                        <span>CLEAN FLOOR</span>
+                        <span>{{ t('clean_floor') }}</span>
                         <span class="btn-counter" id="clean-btn-count">0</span>
                     </button>
                     <button id="btn-start-walk" class="tactile-btn btn-primary">
-                        <span>START 15M WALK</span>
+                        <span>{{ t('start_walk') }}</span>
                     </button>
                 </div>
             </div>
@@ -141,47 +159,47 @@
         <aside class="logbook-column">
             <div class="logbook-panel">
                 <div class="logbook-header">
-                    <h2>Daily Care Log</h2>
-                    <p class="caretaker-meta">Caretaker: <strong id="caretaker-name">Young Caretaker</strong></p>
+                    <h2>{{ t('daily_log') }}</h2>
+                    <p class="caretaker-meta">{{ t('caretaker') }} <strong id="caretaker-name">{{ t('js.default_name') }}</strong></p>
                 </div>
 
                 <div class="protocol-list">
                     <div class="protocol-item">
                         <div class="protocol-top">
-                            <span class="protocol-title"><span class="protocol-index">01</span>Three Scheduled Meals</span>
+                            <span class="protocol-title"><span class="protocol-index">01</span>{{ t('p1_title') }}</span>
                             <span id="task-feed-badge" class="badge pending">0 / 3</span>
                         </div>
-                        <p id="feed-status-text" class="protocol-desc">Checking feeding window...</p>
+                        <p id="feed-status-text" class="protocol-desc">{{ t('checking_feed') }}</p>
                         <div class="timers-grid">
-                            <div class="mini-timer"><span>Digestion Wait (Min 4h)</span><strong id="cooldown-timer">Ready</strong></div>
-                            <div class="mini-timer"><span>Max Fasting Limit (8h)</span><strong id="starvation-timer">08:00:00</strong></div>
+                            <div class="mini-timer"><span>{{ t('digestion_wait') }}</span><strong id="cooldown-timer">{{ t('js.timer_ready') }}</strong></div>
+                            <div class="mini-timer"><span>{{ t('max_fasting') }}</span><strong id="starvation-timer">08:00:00</strong></div>
                         </div>
                     </div>
 
                     <div class="protocol-item">
                         <div class="protocol-top">
-                            <span class="protocol-title"><span class="protocol-index">02</span>Sanitation Check (&lt; 30m)</span>
+                            <span class="protocol-title"><span class="protocol-index">02</span>{{ t('p2_title') }}</span>
                             <span id="task-clean-badge" class="badge pending">0 / 4</span>
                         </div>
-                        <p class="protocol-desc">Events occur at 10:00, 13:00, 15:00, and 19:00. Clean within 30 minutes.</p>
+                        <p class="protocol-desc">{{ t('p2_desc') }}</p>
                         <ul id="waste-schedule-list" class="schedule-list"></ul>
                     </div>
 
                     <div class="protocol-item">
                         <div class="protocol-top">
-                            <span class="protocol-title"><span class="protocol-index">03</span>Active Exercise</span>
+                            <span class="protocol-title"><span class="protocol-index">03</span>{{ t('p3_title') }}</span>
                             <span id="task-walk-badge" class="badge pending">00:00 / 15:00</span>
                         </div>
-                        <p class="protocol-desc">Walk Yuki for 15 minutes daily by catching the bone that appears every few seconds.</p>
+                        <p class="protocol-desc">{{ t('p3_desc') }}</p>
                     </div>
                 </div>
 
                 <div class="milestone-box">
-                    <div class="milestone-header"><span>100-DAY VERIFICATION RECORD</span></div>
+                    <div class="milestone-header"><span>{{ t('milestone') }}</span></div>
                     <div class="progress-bar-outer">
                         <div id="streak-progress-fill" class="progress-bar-fill gold-fill" style="width: 0%;"></div>
                     </div>
-                    <p class="cert-hint" id="cert-hint-text">Complete all three daily protocols for 100 consecutive days to issue your Parent Verification Certificate.</p>
+                    <p class="cert-hint" id="cert-hint-text">{{ t('js.cert_hint_default') }}</p>
                 </div>
             </div>
         </aside>
@@ -190,44 +208,48 @@
     <div id="welcome-modal" class="modal-backdrop hidden">
         <div class="dossier-modal">
             <div class="modal-top-bar">
-                <h2>CARETAKER BRIEFING &amp; RULES</h2>
-                <button id="btn-close-guide" class="tactile-btn btn-compact hidden">CLOSE</button>
+                <h2>{{ t('briefing_title') }}</h2>
+                <button id="btn-close-guide" class="tactile-btn btn-compact hidden">{{ t('close') }}</button>
             </div>
             <div class="modal-intro-grid">
                 <div class="welcome-sprite-frame">
                     <img src="/assets/Idle/rotations/south.png" alt="Yuki" class="welcome-dog-sprite">
                 </div>
                 <div>
-                    <p>Caring for a real dog happens every single day, even when you are busy or tired.</p>
-                    <p><strong>Take Yuki's Care</strong> lets you prove consistent daily habits to your parents before adopting a real pet.</p>
+                    <p>{{ t('intro_1') }}</p>
+                    <p>{{ th('intro_2') }}</p>
                 </div>
             </div>
             <div class="rules-summary">
-                <h3>DAILY PROTOCOL FOR 100 CONSECUTIVE DAYS</h3>
+                <h3>{{ t('rules_title') }}</h3>
                 <ul>
-                    <li><strong>Three Daily Meals:</strong> Wait at least <strong>4 hours</strong> between meals, and never leave Yuki unfed for more than <strong>8 hours</strong> after the first meal.</li>
-                    <li><strong>30-Minute Hygiene Rule:</strong> Yuki pees at <strong>10:00, 15:00, and 19:00</strong>, and poops at <strong>13:00</strong>. Clean the floor within <strong>30 minutes</strong> or the streak resets.</li>
-                    <li><strong>15-Minute Walk:</strong> A bone pops up on the sidewalk. Tap or click it (or press its letter on a keyboard) within <strong>5 seconds</strong> to keep Yuki walking.</li>
+                    <li>{{ th('rule_meals') }}</li>
+                    <li>{{ th('rule_hygiene') }}</li>
+                    <li>{{ th('rule_walk') }}</li>
                 </ul>
-                <p class="highlight-text">Reaching 100 uninterrupted days unlocks a printable Certificate of Dog Care Responsibility signed for your parents.</p>
+                <p class="highlight-text">{{ t('rules_highlight') }}</p>
             </div>
             <div class="welcome-input-group">
-                <label for="child-name-input">Caretaker Full Name (printed on certificate)</label>
-                <input type="text" id="child-name-input" placeholder="Enter your name" maxlength="35" value="">
+                <label for="child-name-input">{{ t('name_label') }}</label>
+                <input type="text" id="child-name-input" placeholder="{{ t('name_placeholder') }}" maxlength="35" value="">
             </div>
-            <button id="btn-accept-mission" class="tactile-btn btn-amber btn-block">START 100-DAY COMMITMENT</button>
+            <button id="btn-accept-mission" class="tactile-btn btn-amber btn-block">{{ t('js.btn_start') }}</button>
         </div>
     </div>
 
     <div id="streak-alert-modal" class="modal-backdrop hidden">
         <div class="dossier-modal danger-modal">
-            <div class="modal-top-bar"><h2>STREAK RESET TO DAY 0</h2></div>
+            <div class="modal-top-bar"><h2>{{ t('alert_title') }}</h2></div>
             <p id="streak-broken-text"></p>
-            <p>A real dog relies on punctuality every day. Today no longer counts, but your new streak starts tomorrow. Keep caring for Yuki!</p>
-            <button id="btn-dismiss-alert" class="tactile-btn btn-red btn-block">ACKNOWLEDGE &amp; RESTART</button>
+            <p>{{ t('alert_body') }}</p>
+            <button id="btn-dismiss-alert" class="tactile-btn btn-red btn-block">{{ t('alert_button') }}</button>
         </div>
     </div>
 
+    <script>
+        window.LANG = {{ lang|tojson }};
+        window.I18N = {{ js_i18n|tojson }};
+    </script>
     <script src="{{ url_for('static', filename='js/pixel-snow.js') }}"></script>
     <script src="{{ url_for('static', filename='js/game.js') }}"></script>
 </body>

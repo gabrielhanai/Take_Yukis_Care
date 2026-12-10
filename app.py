@@ -1,4 +1,5 @@
 import os
+import json
 import math
 import re
 import sqlite3
@@ -7,6 +8,8 @@ from datetime import datetime, date, time, timedelta, timezone
 from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 from flask import Flask, g, render_template, jsonify, request, send_from_directory, redirect, url_for
+
+import i18n
 
 # 1. CONFIGURATION & CONSTANTS
 app = Flask(__name__, static_folder="public/static", static_url_path="/static")
@@ -20,6 +23,7 @@ SQLITE_PATH = os.path.join(BASE_DIR, "yukicare_local.db")
 # Each browser gets its own game through this cookie (no login).
 PLAYER_COOKIE = "yuki_pid"
 TZ_COOKIE = "yuki_tz"
+LANG_COOKIE = "yuki_lang"  # en (default), pt-BR or es; set by the language menu
 COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 2
 UUID_RE = re.compile(r"^[0-9a-f]{32}$")
 
@@ -163,6 +167,38 @@ def identify_player():
     tz = unquote(request.cookies.get(TZ_COOKIE, ""))
     g.browser_tz = tz if tz and valid_tz(tz) else None
     g.tz = g.browser_tz or "UTC"
+    g.lang = i18n.normalize_lang(request.cookies.get(LANG_COOKIE, ""))
+
+
+def tr(key, **params):
+    """Translates a message into the language chosen in this browser."""
+    return i18n.t(g.lang, key, **params)
+
+
+def reason_json(key, **params):
+    """Streak-loss reasons are stored as a key + parameters, so they show in the current language."""
+    return json.dumps({"key": key, "params": params})
+
+
+def reason_text(raw):
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        params = dict(data.get("params", {}))
+    except (ValueError, AttributeError):
+        return raw  # reasons saved before translations existed
+    if "missing" in params:
+        items = [tr(k, **p) for k, p in params["missing"]]
+        params["missing"] = ", ".join(items) or tr("srv.missing_all")
+    if "waste" in params:
+        params["waste"] = tr(f"srv.waste_{params['waste']}")
+    if "date" in params:
+        try:
+            params["date"] = i18n.format_date(g.lang, date.fromisoformat(params["date"]))
+        except ValueError:
+            pass
+    return tr(data["key"], **params)
 
 
 @app.after_request
@@ -387,14 +423,14 @@ def evaluate_game_rules(conn):
             cleaned_ok = sum(1 for w in prev_wastes if w["cleaned"] == 1 and w["failed"] == 0 and w["waste_key"] in SCHEDULED_KEYS)
             missing = []
             if prev["feed_count"] < 3:
-                missing.append(f"meals ({prev['feed_count']}/3)")
+                missing.append(["srv.missing_meals", {"n": prev["feed_count"]}])
             if prev["walk_seconds"] < 900:
-                missing.append(f"walk ({prev['walk_seconds'] // 60}/15 min)")
+                missing.append(["srv.missing_walk", {"n": prev["walk_seconds"] // 60}])
             if cleaned_ok < 4:
-                missing.append(f"cleanings on time ({cleaned_ok}/4)")
+                missing.append(["srv.missing_clean", {"n": cleaned_ok}])
             reset_streak(
                 conn,
-                f"Day {stored_date} ended at 00:00 without completing: {', '.join(missing) or 'all daily tasks'}. Your streak has been reset to 0!",
+                reason_json("srv.reason_day_end", date=stored_date, missing=missing),
                 stored_date
             )
 
@@ -421,7 +457,7 @@ def evaluate_game_rules(conn):
             conn.commit()
             reset_streak(
                 conn,
-                f"Yuki's room stayed dirty with {w['waste_type']} (from {spawn_dt.strftime('%H:%M')}) for over 30 minutes!",
+                reason_json("srv.reason_dirty", waste=w["waste_type"], time=spawn_dt.strftime("%H:%M")),
                 today_str
             )
 
@@ -429,7 +465,7 @@ def evaluate_game_rules(conn):
         if (now - datetime.fromisoformat(prog["last_feed_ts"])).total_seconds() > 8 * 3600:
             reset_streak(
                 conn,
-                "More than 8 hours passed between Yuki's meals! Dogs need regular feeding schedules.",
+                reason_json("srv.reason_starved"),
                 today_str
             )
             conn.execute(
@@ -508,10 +544,12 @@ def certificate():
 
     cert_player = dict(player)
     cert_player["streak"] = max(player["streak"], player["best_streak"])
+    if cert_player["child_name"] == i18n.DEFAULT_NAME:
+        cert_player["child_name"] = tr("js.default_name")
     return render_template(
         "certificate.html",
         player=cert_player,
-        issue_date=sim_now.date().strftime("%B %d, %Y")
+        issue_date=i18n.format_date(g.lang, sim_now.date())
     )
 
 
@@ -557,17 +595,17 @@ def api_state():
 
     can_feed, cooldown_left, starv_left = False, 0, None
     if prog["feed_count"] >= 3:
-        feed_msg = "Yuki is full! All 3 meals completed today."
+        feed_msg = tr("srv.feed_full")
     elif prog["feed_count"] == 0 or not prog["last_feed_ts"]:
-        can_feed, feed_msg = True, "Ready for 1st meal of the day!"
+        can_feed, feed_msg = True, tr("srv.feed_first")
     else:
         elapsed = max(0.0, (now - datetime.fromisoformat(prog["last_feed_ts"])).total_seconds())
         starv_left = max(0, int(8 * 3600 - elapsed))
         if elapsed < 4 * 3600:
             cooldown_left = int(4 * 3600 - elapsed)
-            feed_msg = "Yuki is still digesting (4h minimum cooldown)."
+            feed_msg = tr("srv.feed_digesting")
         else:
-            can_feed, feed_msg = True, f"Ready for meal #{prog['feed_count'] + 1}!"
+            can_feed, feed_msg = True, tr("srv.feed_ready_n", n=prog["feed_count"] + 1)
 
     cert_unlocked = max(player["streak"], player["best_streak"]) >= 100
 
@@ -579,7 +617,8 @@ def api_state():
             "welcomed": bool(player["welcomed"]),
             "streak": player["streak"],
             "best_streak": player["best_streak"],
-            "streak_broken_reason": player["streak_broken_reason"] if player["welcomed"] else None,
+            "streak_broken_reason": reason_text(player["streak_broken_reason"]) if player["welcomed"] else None,
+            "is_default_name": player["child_name"] == i18n.DEFAULT_NAME,
             "certificate_unlocked": cert_unlocked
         },
         "daily": {
@@ -600,7 +639,7 @@ def api_state():
 @app.route("/api/welcome", methods=["POST"])
 def api_welcome():
     data = request.get_json(silent=True) or {}
-    name = (data.get("child_name") or "Future Dog Owner").strip()[:35] or "Future Dog Owner"
+    name = (data.get("child_name") or i18n.DEFAULT_NAME).strip()[:35] or i18n.DEFAULT_NAME
     with open_game() as conn:
         was_welcomed = bool(get_player(conn)["welcomed"])
         conn.execute("UPDATE player SET welcomed = 1, child_name = ? WHERE id = ?", (name, g.pid))
@@ -628,14 +667,14 @@ def api_feed():
         prog = get_progress(conn, today_str)
 
         if prog["feed_count"] >= 3:
-            return jsonify({"ok": False, "error": "Yuki has already been fed 3 times today!"}), 400
+            return jsonify({"ok": False, "error": tr("srv.err_fed_3")}), 400
         if prog["feed_count"] > 0 and prog["last_feed_ts"]:
             elapsed = max(0.0, (now - datetime.fromisoformat(prog["last_feed_ts"])).total_seconds())
             if elapsed < 4 * 3600:
                 wait_mins = max(1, int((4 * 3600 - elapsed + 59) // 60))
                 return jsonify({
                     "ok": False,
-                    "error": f"Cooldown active! Wait {wait_mins} more minutes before feeding Yuki again."
+                    "error": tr("srv.err_cooldown", mins=wait_mins)
                 }), 400
 
         conn.execute(
@@ -644,7 +683,7 @@ def api_feed():
         )
         conn.commit()
         evaluate_game_rules(conn)
-    return jsonify({"ok": True, "message": "Yum! Yuki ate happily!"})
+    return jsonify({"ok": True, "message": tr("srv.fed_ok")})
 
 
 @app.route("/api/clean", methods=["POST"])
@@ -686,7 +725,7 @@ def api_clean():
         evaluate_game_rules(conn)
 
     if cleaned == 0:
-        return jsonify({"ok": False, "error": "There is no pee or poop on the floor right now!"}), 400
+        return jsonify({"ok": False, "error": tr("srv.err_no_waste")}), 400
     return jsonify({"ok": True, "cleaned": cleaned, "cleaned_late": late > 0})
 
 
@@ -712,8 +751,17 @@ def api_walk_progress():
 
 
 @app.context_processor
-def inject_flags():
-    return {"test_controls": TEST_CONTROLS}
+def inject_template_helpers():
+    lang = getattr(g, "lang", i18n.DEFAULT_LANG)
+    return {
+        "test_controls": TEST_CONTROLS,
+        "lang": lang,
+        "langs": i18n.LANGS,
+        "lang_codes": i18n.LANG_CODES,
+        "t": lambda key, **p: i18n.t(lang, key, **p),
+        "th": lambda key, **p: i18n.t_html(lang, key, **p),
+        "js_i18n": i18n.js_strings(lang),
+    }
 
 
 # 5. ARCHIVED TESTING CONTROLS

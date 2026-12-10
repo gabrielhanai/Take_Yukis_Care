@@ -3,12 +3,13 @@ const DIRECTIONS = ["south", "south-east", "east", "north-east", "north", "north
 const WALK_KEYS = "ASDWQERFJKLUIOPZXCVBNM".split("");
 // Phones and tablets have no keyboard during the walk: there the bone is tapped instead.
 const IS_TOUCH = window.matchMedia("(pointer: coarse)").matches;
-const YUKI_PHRASES = [
-    "Ready when you are.", "The rug is clean and comfortable.", "Is it time for our 15-minute walk?",
-    "Remember: three meals spaced through the day.", "Steady routines build real trust.",
-    "Checking the clock keeps our streak safe.", "Let's keep the room tidy today.",
-    "Paws ready for the sidewalk.", "Thanks for staying on schedule.", "One day at a time toward 100."
-];
+// Texts in the chosen language come from the server (i18n.py) through window.I18N
+const I18N = window.I18N || {};
+const t = (key, vars = {}) => {
+    const text = I18N[key] ?? key;
+    return typeof text === "string" ? text.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)) : text;
+};
+const YUKI_PHRASES = I18N.phrases || [];
 const WASTE_POSITIONS = {
     pee_10: { top: "68%", left: "24%" }, poop_13: { top: "72%", left: "73%" },
     pee_15: { top: "38%", left: "26%" }, pee_19: { top: "40%", left: "75%" }
@@ -24,6 +25,7 @@ let speechHideTimeout = null;
 let phraseIndex = 0;
 let guideManuallyOpened = false;
 let playerWelcomedState = false;
+let playerName = "";
 let isDismissingAlert = false;
 
 let serverClockSeconds = null;
@@ -64,10 +66,10 @@ const postJSON = async (url, body = {}) => {
         if (contentType.includes("application/json")) {
             return await res.json();
         }
-        return { ok: res.ok, error: `Server returned status ${res.status}` };
+        return { ok: res.ok, error: t("error_status", { status: res.status }) };
     } catch (err) {
         console.error(`Request failed for ${url}:`, err);
-        return { ok: false, error: "Network error. Please try again." };
+        return { ok: false, error: t("error_network") };
     }
 };
 
@@ -87,22 +89,56 @@ const formatSecondsMS = (sec) =>
     `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 
 // 4. THEME, SPRITES & SPEECH
+// The theme is remembered in localStorage (the <head> applies it before the page paints)
 function initThemeToggle() {
-    document.documentElement.setAttribute("data-theme", "dark");
     const toggleBtn = $("btn-theme-toggle");
     if (!toggleBtn) return;
 
-    const updateUI = (isDark) => {
-        if ($("theme-toggle-icon")) $("theme-toggle-icon").textContent = isDark ? "☀️" : "🌙";
-        if ($("theme-toggle-label")) $("theme-toggle-label").textContent = isDark ? "LIGHT MODE" : "DARK MODE";
+    const isDark = () => document.documentElement.getAttribute("data-theme") === "dark";
+    const updateUI = () => {
+        $("theme-toggle-label").textContent = isDark() ? t("theme_light") : t("theme_dark");
     };
-    updateUI(true);
+    updateUI();
 
     toggleBtn.addEventListener("click", () => {
-        const nextDark = document.documentElement.getAttribute("data-theme") !== "dark";
+        const nextDark = !isDark();
         nextDark ? document.documentElement.setAttribute("data-theme", "dark")
                  : document.documentElement.removeAttribute("data-theme");
-        updateUI(nextDark);
+        try { localStorage.setItem("yuki_theme", nextDark ? "dark" : "light"); } catch (err) { /* private mode */ }
+        updateUI();
+    });
+}
+
+// Language menu: the choice is saved in a cookie and the page reloads in the new language
+function initLanguagePicker() {
+    const btn = $("btn-lang");
+    const menu = $("lang-menu");
+    if (!btn || !menu) return;
+
+    const setOpen = (open) => {
+        menu.classList.toggle("hidden", !open);
+        btn.setAttribute("aria-expanded", String(open));
+    };
+    btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setOpen(menu.classList.contains("hidden"));
+    });
+    document.addEventListener("click", (e) => {
+        if (!menu.contains(e.target)) setOpen(false);
+    });
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") setOpen(false);
+    });
+
+    menu.querySelectorAll(".lang-option").forEach(option => {
+        option.addEventListener("click", async () => {
+            const lang = option.getAttribute("data-lang");
+            setOpen(false);
+            if (lang === window.LANG) return;
+            await syncWalkProgress(); // keep the walk seconds before reloading
+            document.cookie = `yuki_lang=${lang}; path=/; max-age=31536000; samesite=lax`;
+            window.location.reload();
+        });
     });
 }
 
@@ -149,8 +185,8 @@ function startSpriteAndRoomLoops() {
 function getDirtyWarningMessage(wastes) {
     const pee = wastes.some(w => w.waste_type === "pee");
     const poop = wastes.some(w => w.waste_type === "poop");
-    if (pee && poop) return "Pee and poop on the floor. Clean before time runs out.";
-    return `${poop ? "Poop" : "Pee"} on the floor. Clean it within 30 minutes.`;
+    if (pee && poop) return t("dirty_both");
+    return poop ? t("dirty_poop") : t("dirty_pee");
 }
 
 function setSpeech(text, isPersistentDirty = false) {
@@ -176,7 +212,7 @@ function setSpeech(text, isPersistentDirty = false) {
 }
 
 function startSpeechCycle() {
-    setSpeech("Ready for today's routine.");
+    setSpeech(t("say_ready"));
     setInterval(() => {
         if (localActiveWastes.length > 0) return setSpeech(getDirtyWarningMessage(localActiveWastes), true);
         phraseIndex = (phraseIndex + 1) % YUKI_PHRASES.length;
@@ -188,11 +224,11 @@ function startSpeechCycle() {
 function renderFeedingTimers() {
     $("cooldown-timer").textContent = localCooldownSeconds > 0
         ? formatSecondsHMS(localCooldownSeconds)
-        : (localFeedCount >= 3 ? "Complete" : "Ready");
+        : (localFeedCount >= 3 ? t("timer_complete") : t("timer_ready"));
 
     $("starvation-timer").textContent = localFeedCount >= 3
-        ? "Complete"
-        : (localStarvationSeconds !== null ? formatSecondsHMS(localStarvationSeconds) : "08:00:00 (After 1st)");
+        ? t("timer_complete")
+        : (localStarvationSeconds !== null ? formatSecondsHMS(localStarvationSeconds) : t("timer_after_first"));
 }
 
 function startLocalClockTicker() {
@@ -239,14 +275,15 @@ function renderState(data) {
     serverClockSeconds = parseHMS(data.server_time);
     $("game-clock").textContent = data.server_time;
     $("streak-count").textContent = data.player.streak;
-    $("caretaker-name").textContent = data.player.child_name;
+    playerName = data.player.is_default_name ? "" : data.player.child_name;
+    $("caretaker-name").textContent = playerName || t("default_name");
     playerWelcomedState = data.player.welcomed;
 
     const showWelcome = !playerWelcomedState || guideManuallyOpened;
     $("welcome-modal").classList.toggle("hidden", !showWelcome);
     if (showWelcome) {
         $("btn-close-guide").classList.toggle("hidden", !playerWelcomedState);
-        $("btn-accept-mission").textContent = playerWelcomedState ? "SAVE NAME & CLOSE HANDBOOK" : "START 100-DAY COMMITMENT";
+        $("btn-accept-mission").textContent = playerWelcomedState ? t("btn_save") : t("btn_start");
     }
 
     const brokenReason = (!isDismissingAlert && playerWelcomedState) ? data.player.streak_broken_reason : null;
@@ -257,8 +294,8 @@ function renderState(data) {
     $("streak-progress-fill").style.width = `${progressDays}%`;
     $("cert-btn").classList.toggle("hidden", !data.player.certificate_unlocked);
     $("cert-hint-text").innerHTML = data.player.certificate_unlocked
-        ? "<strong>100 DAYS VERIFIED.</strong> Open your Certificate in the top bar to print for your parents."
-        : `${Math.max(0, 100 - data.player.streak)} consecutive days remaining to unlock your Parent Verification Certificate.`;
+        ? t("cert_hint_done")
+        : t("cert_hint_remaining", { n: Math.max(0, 100 - data.player.streak) });
 
     localFeedCount = data.daily.feed_count;
     localCooldownSeconds = data.daily.cooldown_seconds_left || 0;
@@ -280,9 +317,9 @@ function renderState(data) {
 
     if (localActiveWastes.length > 0) {
         setSpeech(getDirtyWarningMessage(localActiveWastes), true);
-        if (!walkModeActive) $("yuki-mood").textContent = "Status: Floor Needs Cleaning";
+        if (!walkModeActive) $("yuki-mood").textContent = t("status_dirty");
     } else if (!walkModeActive) {
-        $("yuki-mood").textContent = "Status: Calm & Clean";
+        $("yuki-mood").textContent = t("status_calm");
     }
 
     if (walkModeActive) {
@@ -308,11 +345,11 @@ function renderActiveWastesOnFloor(wastes) {
         const isPoop = w.waste_type === "poop";
         const isExpired = w.failed || (w.seconds_left !== null && w.seconds_left <= 0);
         item.innerHTML = `
-            <img src="/assets/${isPoop ? "dogpoop.png" : "dogpee.png"}" alt="${isPoop ? "Dog Poop" : "Dog Pee"}" class="waste-sprite-img">
+            <img src="/assets/${isPoop ? "dogpoop.png" : "dogpee.png"}" alt="${isPoop ? t("poop") : t("pee")}" class="waste-sprite-img">
             <span class="waste-timer-tag ${isExpired ? "expired-tag" : ""}">
-                ${isExpired ? "EXPIRED (00:00)" : `CLEAN: ${formatSecondsMS(w.seconds_left || 0)}`}
+                ${isExpired ? t("expired_tag") : t("clean_tag", { time: formatSecondsMS(w.seconds_left || 0) })}
             </span>`;
-        item.title = "Click to clean";
+        item.title = t("click_to_clean");
         item.addEventListener("click", () => cleanWaste(w.id));
         layer.appendChild(item);
     });
@@ -325,21 +362,21 @@ function renderWasteSchedule(schedule) {
 
     schedule.forEach(item => {
         if (item.cleaned && !item.failed) cleanedOnTime++;
-        let status = "Scheduled";
-        if (item.cleaned && item.failed) status = `<span class="status-too-late">Late</span>`;
-        else if (item.cleaned) status = "Cleaned";
-        else if (item.failed) status = `<span class="status-too-late">Missed</span>`;
-        else if (item.is_spawned) status = `Active (${formatSecondsMS(item.seconds_left || 0)})`;
+        let status = t("scheduled");
+        if (item.cleaned && item.failed) status = `<span class="status-too-late">${t("late")}</span>`;
+        else if (item.cleaned) status = t("cleaned");
+        else if (item.failed) status = `<span class="status-too-late">${t("missed")}</span>`;
+        else if (item.is_spawned) status = t("active", { time: formatSecondsMS(item.seconds_left || 0) });
 
         const li = document.createElement("li");
         li.className = "schedule-item";
-        li.innerHTML = `<span>${item.time_label} ${item.waste_type === "poop" ? "Poop" : "Pee"}</span><strong>${status}</strong>`;
+        li.innerHTML = `<span class="sched-label"><span class="sched-time">${item.time_label}</span> ${item.waste_type === "poop" ? t("poop") : t("pee")}</span><strong>${status}</strong>`;
         list.appendChild(li);
     });
 
     const totalGoal = schedule.length || 4;
     const anyFailed = schedule.some(i => i.failed);
-    $("task-clean-badge").textContent = `${cleanedOnTime} / ${totalGoal} On Time`;
+    $("task-clean-badge").textContent = t("on_time", { n: cleanedOnTime, total: totalGoal });
     $("task-clean-badge").className = `badge ${cleanedOnTime === totalGoal && !anyFailed ? "done" : (anyFailed ? "danger" : "pending")}`;
 }
 
@@ -356,11 +393,11 @@ async function cleanWaste(wasteId = null) {
     if (!data.ok) return data.error && setSpeech(data.error, false);
     await fetchGameState();
     if (data.cleaned_late) {
-        setSpeech("Cleaned after 30 minutes. Today's streak cannot count this.", false);
-        $("yuki-mood").textContent = "Status: Cleaned Late";
+        setSpeech(t("say_cleaned_late"), false);
+        $("yuki-mood").textContent = t("status_late");
     } else if (localActiveWastes.length === 0) {
-        setSpeech("Floor is clean. Right on schedule.", false);
-        $("yuki-mood").textContent = "Status: Calm & Clean";
+        setSpeech(t("say_floor_clean"), false);
+        $("yuki-mood").textContent = t("status_calm");
     }
 }
 
@@ -385,8 +422,8 @@ function startWalkMinigame() {
     $("food-bowl").classList.add("hidden");
     $("waste-layer").innerHTML = "";
 
-    $("location-title").textContent = "SIDEWALK ROUTE";
-    $("yuki-mood").textContent = "Status: Walking";
+    $("location-title").textContent = t("sidewalk_title");
+    $("yuki-mood").textContent = t("status_walking");
     $("walk-overlay").classList.remove("hidden");
     $("walk-fail-box").classList.add("hidden");
     $("key-prompt-box").classList.remove("hidden");
@@ -394,10 +431,8 @@ function startWalkMinigame() {
     $("yuki-wrapper").style.top = "75%";
     $("yuki-wrapper").style.left = "45%";
 
-    $("walk-instruction").textContent = IS_TOUCH
-        ? "Tap the bone to keep pace"
-        : "Click the bone or press its key";
-    if (localActiveWastes.length === 0) setSpeech("Catch each bone within 5s to keep walking.", false);
+    $("walk-instruction").textContent = IS_TOUCH ? t("walk_instr_touch") : t("walk_instr_desktop");
+    if (localActiveWastes.length === 0) setSpeech(t("say_walk_start"), false);
     pickNewWalkKey();
 
     clearInterval(keyTimerInterval);
@@ -469,7 +504,7 @@ function tickWalkMinigame() {
                 syncWalkProgress();
             }
             if (totalWalkSecondsToday === 900 && localActiveWastes.length === 0) {
-                setSpeech("15-minute walk completed for today.", false);
+                setSpeech(t("say_walk_done"), false);
             }
         }
     }
@@ -479,7 +514,7 @@ function tickWalkMinigame() {
         isWalkingAnimation = false;
         $("stage-area").classList.remove("walking-active");
         syncWalkProgress();
-        if (localActiveWastes.length === 0) setSpeech("Paused. Press Resume Walk when you are ready.", false);
+        if (localActiveWastes.length === 0) setSpeech(t("say_walk_paused"), false);
         $("key-prompt-box").classList.add("hidden");
         $("walk-fail-box").classList.remove("hidden");
         hideBone();
@@ -491,7 +526,7 @@ function resumeWalkAfterFail() {
     $("stage-area").classList.add("walking-active");
     $("walk-fail-box").classList.add("hidden");
     $("key-prompt-box").classList.remove("hidden");
-    if (localActiveWastes.length === 0) setSpeech("Back in motion. Watch for the next bone.", false);
+    if (localActiveWastes.length === 0) setSpeech(t("say_walk_resume"), false);
     pickNewWalkKey();
 }
 
@@ -511,26 +546,26 @@ async function stopWalkMinigame() {
     $("food-bowl").classList.remove("hidden");
     $("yuki-wrapper").style.top = "56%";
     $("yuki-wrapper").style.left = "50%";
-    $("location-title").textContent = "YUKI'S ROOM";
+    $("location-title").textContent = t("room_title");
     $("walk-overlay").classList.add("hidden");
     hideBone();
 
-    if (localActiveWastes.length === 0) setSpeech("Back indoors.", false);
+    if (localActiveWastes.length === 0) setSpeech(t("say_back_indoors"), false);
     await fetchGameState();
 }
 
 // 7. EVENT LISTENERS & BOOTSTRAP
 function bindUIEvents() {
     initThemeToggle();
+    initLanguagePicker();
 
     $("btn-open-guide").addEventListener("click", () => {
         guideManuallyOpened = true;
-        const currentName = $("caretaker-name").textContent;
-        if (!$("child-name-input").value && currentName) $("child-name-input").value = currentName;
+        if (!$("child-name-input").value && playerName) $("child-name-input").value = playerName;
         $("welcome-modal").classList.remove("hidden");
         if (playerWelcomedState) {
             $("btn-close-guide").classList.remove("hidden");
-            $("btn-accept-mission").textContent = "SAVE NAME & CLOSE HANDBOOK";
+            $("btn-accept-mission").textContent = t("btn_save");
         }
     });
 
@@ -540,8 +575,8 @@ function bindUIEvents() {
     });
 
     $("btn-accept-mission").addEventListener("click", async () => {
-        const fallback = $("caretaker-name").textContent || "Future Dog Owner";
-        const child_name = $("child-name-input").value.trim() || fallback;
+        // An empty name keeps the current one (or the default, which the server stores)
+        const child_name = $("child-name-input").value.trim() || playerName;
         guideManuallyOpened = false;
         $("welcome-modal").classList.add("hidden");
         await postJSON("/api/welcome", { child_name });
@@ -561,7 +596,7 @@ function bindUIEvents() {
             if (walkModeActive) await stopWalkMinigame();
             await postJSON("/api/dismiss_alert");
             await fetchGameState();
-            setSpeech("Today no longer counts. Our new streak starts tomorrow!", false);
+            setSpeech(t("say_restart"), false);
         } finally {
             isDismissingAlert = false;
             dismissBtn.disabled = false;
@@ -570,7 +605,7 @@ function bindUIEvents() {
 
     $("btn-feed").addEventListener("click", async () => {
         const data = await postJSON("/api/feed");
-        setSpeech(data.ok ? "Meal finished. Next meal in at least 4 hours." : (data.error || "Cannot feed right now."), false);
+        setSpeech(data.ok ? t("say_meal_done") : (data.error || t("say_cannot_feed")), false);
         if (data.ok) await fetchGameState();
     });
 

@@ -18,12 +18,15 @@ Miss something and the streak resets to 0. That day no longer counts, and your n
 
 There is no login: your game is saved in your browser (one game per browser).
 
+The game is available in **English** (default), **Brazilian Portuguese** and **Spanish**, and has a light and a dark theme. Both choices are remembered in your browser.
+
 ## Tech stack
 
 - **Backend:** Python + Flask (`app.py`)
 - **Database:** PostgreSQL ([Neon](https://neon.com)) in production, SQLite locally
 - **Frontend:** plain HTML, CSS and JavaScript (`templates/`, `public/static/`)
 - **Hosting:** [Vercel](https://vercel.com) (Flask as a serverless function, static files from `public/`)
+- **Translations:** `i18n.py` (one place for every text in the three languages)
 
 ## Run it locally
 
@@ -54,6 +57,10 @@ The project is ready for Vercel: connect the repository, add a Neon Postgres dat
 ## Origin
 
 Take Yuki's Care started as a final project idea for Harvard's CS50x and grew into a standalone game.
+
+## Credits
+
+- Theme and language icons: [Lucide](https://lucide.dev) (ISC license)
 
 ## License
 
