@@ -23,6 +23,12 @@ TZ_COOKIE = "yuki_tz"
 COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 2
 UUID_RE = re.compile(r"^[0-9a-f]{32}$")
 
+# Testing controls (time jumps, 100-day streak, resets) are archived and OFF by default.
+# They turn on only for local development: running `python app.py`, or YUKI_TEST_CONTROLS=1.
+# YUKI_TEST_CONTROLS=0 forces them off. On Vercel the app is imported, so they stay off.
+_tc_env = os.environ.get("YUKI_TEST_CONTROLS", "")
+TEST_CONTROLS = _tc_env == "1" or (_tc_env == "" and __name__ == "__main__")
+
 SCHEDULED_WASTES = [
     ("pee_10", "pee", 10, 0, "10:00 AM Pee"),
     ("poop_13", "poop", 13, 0, "01:00 PM Poop"),
@@ -705,8 +711,14 @@ def api_walk_progress():
     return jsonify({"ok": True})
 
 
-# Testing controls (kept on purpose for now; each one only touches the caller's own game).
-@app.route("/api/demo", methods=["POST"])
+@app.context_processor
+def inject_flags():
+    return {"test_controls": TEST_CONTROLS}
+
+
+# 5. ARCHIVED TESTING CONTROLS
+# Only registered when TEST_CONTROLS is on (see the top of the file); each action
+# touches nothing but the caller's own game.
 def api_demo():
     action = (request.get_json(silent=True) or {}).get("action")
     with open_game() as conn:
@@ -771,6 +783,10 @@ def api_demo():
         conn.commit()
         evaluate_game_rules(conn)
     return jsonify({"ok": True})
+
+
+if TEST_CONTROLS:
+    app.add_url_rule("/api/demo", "api_demo", api_demo, methods=["POST"])
 
 
 if __name__ == "__main__":

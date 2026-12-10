@@ -1,6 +1,8 @@
 // 1. CONSTANTS & CONFIGURATION
 const DIRECTIONS = ["south", "south-east", "east", "north-east", "north", "north-west", "west", "south-west"];
 const WALK_KEYS = "ASDWQERFJKLUIOPZXCVBNM".split("");
+// Phones and tablets have no keyboard during the walk: there the bone is tapped instead.
+const IS_TOUCH = window.matchMedia("(pointer: coarse)").matches;
 const YUKI_PHRASES = [
     "Ready when you are.", "The rug is clean and comfortable.", "Is it time for our 15-minute walk?",
     "Remember: three meals spaced through the day.", "Steady routines build real trust.",
@@ -392,7 +394,10 @@ function startWalkMinigame() {
     $("yuki-wrapper").style.top = "75%";
     $("yuki-wrapper").style.left = "45%";
 
-    if (localActiveWastes.length === 0) setSpeech("Keep pace by pressing each key within 5s.", false);
+    $("walk-instruction").textContent = IS_TOUCH
+        ? "Tap the bone to keep pace"
+        : "Click the bone or press its key";
+    if (localActiveWastes.length === 0) setSpeech("Catch each bone within 5s to keep walking.", false);
     pickNewWalkKey();
 
     clearInterval(keyTimerInterval);
@@ -407,7 +412,34 @@ function pickNewWalkKey() {
     currentDirection = "east";
     isWalkingAnimation = true;
     $("target-key").textContent = currentTargetKey;
+    $("walk-bone-key").textContent = currentTargetKey;
+    placeBone();
     updateReactionBar();
+}
+
+// Puts the bone somewhere random on the sidewalk, below the walk panel so it is never covered.
+function placeBone() {
+    const bone = $("walk-bone");
+    const stage = $("stage-area").getBoundingClientRect();
+    const hud = document.querySelector(".walk-hud").getBoundingClientRect();
+    bone.classList.remove("hidden", "bone-pop");
+    const bw = bone.offsetWidth, bh = bone.offsetHeight, pad = 8;
+    const minTop = Math.min(hud.bottom - stage.top + pad, stage.height - bh - pad);
+    const maxTop = Math.max(minTop, stage.height - bh - pad);
+    const maxLeft = Math.max(pad, stage.width - bw - pad);
+    bone.style.top = `${minTop + Math.random() * (maxTop - minTop)}px`;
+    bone.style.left = `${pad + Math.random() * (maxLeft - pad)}px`;
+    void bone.offsetWidth; // restart the pop-in animation
+    bone.classList.add("bone-pop");
+}
+
+function hideBone() {
+    $("walk-bone").classList.add("hidden");
+}
+
+function catchBone() {
+    if (!walkModeActive || walkPausedByFail) return;
+    pickNewWalkKey();
 }
 
 function updateReactionBar() {
@@ -450,6 +482,7 @@ function tickWalkMinigame() {
         if (localActiveWastes.length === 0) setSpeech("Paused. Press Resume Walk when you are ready.", false);
         $("key-prompt-box").classList.add("hidden");
         $("walk-fail-box").classList.remove("hidden");
+        hideBone();
     }
 }
 
@@ -458,7 +491,7 @@ function resumeWalkAfterFail() {
     $("stage-area").classList.add("walking-active");
     $("walk-fail-box").classList.add("hidden");
     $("key-prompt-box").classList.remove("hidden");
-    if (localActiveWastes.length === 0) setSpeech("Back in motion. Watch the next key.", false);
+    if (localActiveWastes.length === 0) setSpeech("Back in motion. Watch for the next bone.", false);
     pickNewWalkKey();
 }
 
@@ -480,6 +513,7 @@ async function stopWalkMinigame() {
     $("yuki-wrapper").style.left = "50%";
     $("location-title").textContent = "YUKI'S ROOM";
     $("walk-overlay").classList.add("hidden");
+    hideBone();
 
     if (localActiveWastes.length === 0) setSpeech("Back indoors.", false);
     await fetchGameState();
@@ -527,7 +561,7 @@ function bindUIEvents() {
             if (walkModeActive) await stopWalkMinigame();
             await postJSON("/api/dismiss_alert");
             await fetchGameState();
-            setSpeech("Fresh start! Let's build a new streak today.", false);
+            setSpeech("Today no longer counts. Our new streak starts tomorrow!", false);
         } finally {
             isDismissingAlert = false;
             dismissBtn.disabled = false;
@@ -552,8 +586,18 @@ function bindUIEvents() {
         if (!$("welcome-modal").classList.contains("hidden") || !$("streak-alert-modal").classList.contains("hidden")) return;
 
         if (walkModeActive && !walkPausedByFail && e.key.toUpperCase() === currentTargetKey) {
-            pickNewWalkKey();
+            catchBone();
         }
+    });
+
+    // pointerdown reacts on the first touch (no tap delay) and works for mouse clicks too
+    $("walk-bone").addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        catchBone();
+    });
+
+    window.addEventListener("resize", () => {
+        if (walkModeActive && !walkPausedByFail) placeBone();
     });
 
     const demoMessages = {

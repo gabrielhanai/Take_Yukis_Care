@@ -171,6 +171,20 @@ body {
 .walk-fail-box p { font-size: 13px; margin-bottom: 10px; }
 .walk-fail-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
+/* The bone to catch during the walk (random spot on the sidewalk, set by game.js) */
+.walk-bone {
+    position: absolute; z-index: 30; width: 96px; height: 52px; padding: 0; border: 0; background: none;
+    cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+    display: flex; align-items: center; justify-content: center;
+    filter: drop-shadow(3px 4px 0 rgba(9,10,13,0.55));
+}
+.walk-bone-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.walk-bone-key { position: relative; font-family: 'Silkscreen', monospace; font-size: 18px; font-weight: 700; color: #17181a; }
+.walk-bone:hover .walk-bone-svg { transform: scale(1.06); }
+.walk-bone:focus-visible { outline: 3px solid var(--accent-cobalt); outline-offset: 2px; }
+.walk-bone.bone-pop { animation: bonePop 0.22s steps(3) both; }
+@keyframes bonePop { from { transform: scale(0.4); } to { transform: scale(1); } }
+
 /* 5. CONTROLS & BUTTONS */
 .action-deck { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 12px; }
 .tactile-btn, .pixel-btn {
@@ -269,7 +283,52 @@ body {
 .sig-line { font-family: 'Space Mono', monospace; font-weight: 700; font-size: 15px; border-bottom: 2px solid var(--border-heavy); margin-bottom: 6px; padding-bottom: 6px; min-height: 28px; }
 
 @media (max-width: 1040px) { .workspace-grid { grid-template-columns: 1fr; } }
-@media (max-width: 680px) { .cert-signatures, .action-deck { grid-template-columns: 1fr; } }
+@media (max-width: 680px) {
+    .cert-signatures { grid-template-columns: 1fr; }
+
+    /* Header: brand on top, then streak + clock side by side, then the buttons */
+    .top-bar { padding: 14px 14px 8px; gap: 12px; align-items: stretch; }
+    .brand-cluster h1 { font-size: 24px; }
+    .telemetry-strip { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .telemetry-value { font-size: 16px; }
+    .telemetry-strip .tactile-btn { padding: 10px 8px; font-size: 11px; }
+    #cert-btn { grid-column: span 2; }
+    #theme-toggle-label { display: none; }
+
+    .workspace-grid { padding: 0 12px; gap: 18px; margin-bottom: 24px; }
+    .device-chassis { padding: 10px; gap: 12px; box-shadow: var(--shadow-hard); }
+    .viewport-bezel { padding: 8px; }
+    .viewport-status-strip { font-size: 11px; padding-bottom: 8px; }
+
+    /* Room: a taller stage so Yuki, the rug and the waste fit a narrow screen */
+    .stage-area { aspect-ratio: 4 / 3; }
+    .room-rug { width: 52%; height: 30%; }
+    .pixel-sprite { width: 84px; height: 84px; }
+    .food-bowl-img { width: 32px; height: 32px; left: 14px; bottom: 14px; }
+    .waste-sprite-img { width: 34px; height: 34px; }
+    .speech-bubble { white-space: normal; max-width: 210px; text-align: center; font-size: 12px; padding: 5px 9px; }
+
+    /* Walk: portrait sidewalk with the panel on top and room for the bone below */
+    .stage-area.park-mode { aspect-ratio: 3 / 4; }
+    .walk-overlay { padding: 8px; }
+    .walk-hud { padding: 10px 12px; max-width: none; }
+    .walk-title { font-size: 11px; }
+    .key-prompt-box .target-key { display: none; }
+    .walk-bone { width: 104px; height: 56px; }
+    .stage-area.park-mode .speech-bubble { display: none; }
+
+    /* Buttons: big touch targets, the walk button across the full width */
+    .action-deck { grid-template-columns: 1fr 1fr; gap: 10px; }
+    #btn-start-walk { grid-column: span 2; }
+    .tactile-btn { min-height: 44px; }
+
+    .logbook-panel { padding: 14px; gap: 14px; }
+    .protocol-title { font-size: 15px; }
+    .dossier-modal { padding: 18px; }
+    .modal-backdrop { padding: 10px; align-items: flex-start; }
+    .certificate-inner { padding: 24px 16px; }
+    .cert-letter-to-parents { padding: 16px; }
+}
 @media (max-width: 520px) { .modal-intro-grid, .schedule-list, .timers-grid { grid-template-columns: 1fr; } .modal-intro-grid { text-align: center; } }
 @media print {
     .no-print, .pixel-snow-bg { display: none !important; }

@@ -59,6 +59,14 @@
                             <img id="yuki-sprite" src="/assets/Idle/rotations/south.png" alt="Yuki the White Pomeranian" class="pixel-sprite">
                         </div>
 
+                        <button id="walk-bone" class="walk-bone hidden" type="button" aria-label="Catch the bone">
+                            <svg class="walk-bone-svg" viewBox="0 0 22 10" aria-hidden="true" shape-rendering="crispEdges">
+                                <g fill="#17181a"><rect x="3" y="2" width="16" height="6"/><rect x="0" y="0" width="6" height="5"/><rect x="0" y="5" width="6" height="5"/><rect x="1" y="2" width="5" height="6"/><rect x="16" y="0" width="6" height="5"/><rect x="16" y="5" width="6" height="5"/><rect x="16" y="2" width="5" height="6"/></g>
+                                <g fill="#fef9e5"><rect x="4" y="3" width="14" height="4"/><rect x="1" y="1" width="4" height="3"/><rect x="1" y="6" width="4" height="3"/><rect x="2" y="3" width="3" height="4"/><rect x="17" y="1" width="4" height="3"/><rect x="17" y="6" width="4" height="3"/><rect x="17" y="3" width="3" height="4"/></g>
+                            </svg>
+                            <span id="walk-bone-key" class="walk-bone-key">W</span>
+                        </button>
+
                         <div id="walk-overlay" class="walk-overlay hidden">
                             <div class="walk-hud">
                                 <div class="walk-hud-header">
@@ -77,7 +85,7 @@
                                     <div class="key-prompt-flex">
                                         <div id="target-key" class="target-key">W</div>
                                         <div class="key-prompt-info">
-                                            <p class="prompt-instruction">Press key on keyboard to keep pace</p>
+                                            <p class="prompt-instruction" id="walk-instruction">Catch the bone to keep pace</p>
                                             <div class="reaction-bar-outer">
                                                 <div id="reaction-bar-fill" class="reaction-bar-fill"></div>
                                             </div>
@@ -88,7 +96,7 @@
 
                                 <div id="walk-fail-box" class="walk-fail-box hidden">
                                     <h3>PACE STOPPED</h3>
-                                    <p>More than 5 seconds passed without input, so Yuki sat down to rest.</p>
+                                    <p>The bone got away (more than 5 seconds), so Yuki sat down to rest.</p>
                                     <div class="walk-fail-actions">
                                         <button id="btn-walk-again" class="tactile-btn btn-green btn-compact">Resume Walk</button>
                                         <button id="btn-walk-back" class="tactile-btn btn-red btn-compact">Return Indoors</button>
@@ -114,6 +122,8 @@
                 </div>
             </div>
 
+            {% if test_controls %}
+            <!-- Archived testing controls: only rendered in local development (see TEST_CONTROLS in app.py) -->
             <details class="dev-drawer">
                 <summary>Testing Controls</summary>
                 <div class="demo-btn-grid">
@@ -125,6 +135,7 @@
                     <button class="tactile-btn btn-compact btn-red demo-btn full-span-btn" data-demo="hard_reset_account">Wipe Database &amp; Reset Account</button>
                 </div>
             </details>
+            {% endif %}
         </section>
 
         <aside class="logbook-column">
@@ -161,7 +172,7 @@
                             <span class="protocol-title"><span class="protocol-index">03</span>Active Exercise</span>
                             <span id="task-walk-badge" class="badge pending">00:00 / 15:00</span>
                         </div>
-                        <p class="protocol-desc">Walk Yuki for 15 minutes daily by responding to key prompts every 5 seconds.</p>
+                        <p class="protocol-desc">Walk Yuki for 15 minutes daily by catching the bone that appears every few seconds.</p>
                     </div>
                 </div>
 
@@ -196,7 +207,7 @@
                 <ul>
                     <li><strong>Three Daily Meals:</strong> Wait at least <strong>4 hours</strong> between meals, and never leave Yuki unfed for more than <strong>8 hours</strong> after the first meal.</li>
                     <li><strong>30-Minute Hygiene Rule:</strong> Yuki pees at <strong>10:00, 15:00, and 19:00</strong>, and poops at <strong>13:00</strong>. Clean the floor within <strong>30 minutes</strong> or the streak resets.</li>
-                    <li><strong>15-Minute Walk:</strong> Keep Yuki walking by pressing the displayed keyboard key within <strong>5 seconds</strong>.</li>
+                    <li><strong>15-Minute Walk:</strong> A bone pops up on the sidewalk. Tap or click it (or press its letter on a keyboard) within <strong>5 seconds</strong> to keep Yuki walking.</li>
                 </ul>
                 <p class="highlight-text">Reaching 100 uninterrupted days unlocks a printable Certificate of Dog Care Responsibility signed for your parents.</p>
             </div>
@@ -212,7 +223,7 @@
         <div class="dossier-modal danger-modal">
             <div class="modal-top-bar"><h2>STREAK RESET TO DAY 0</h2></div>
             <p id="streak-broken-text"></p>
-            <p>A real dog relies on punctuality every day. Review the schedule and begin a new streak today.</p>
+            <p>A real dog relies on punctuality every day. Today no longer counts, but your new streak starts tomorrow. Keep caring for Yuki!</p>
             <button id="btn-dismiss-alert" class="tactile-btn btn-red btn-block">ACKNOWLEDGE &amp; RESTART</button>
         </div>
     </div>
