@@ -64,4 +64,9 @@ Take Yuki's Care started as a final project idea for Harvard's CS50x and grew in
 
 ## License
 
-[MIT](LICENSE). Feel free to use, change and share it.
+[PolyForm Noncommercial 1.0.0](LICENSE).
+
+- **Noncommercial use is free:** you can use, change and share this project for study, hobby projects, teaching and other noncommercial purposes. Keep the license and the `Required Notice` line from the `LICENSE` file.
+- **Commercial use needs a separate license:** if you want to use this project, or work based on it, to make money, contact me first through [my GitHub profile](https://github.com/gabrielhanai). A commercial license includes a share of the revenue, agreed in writing.
+
+Versions published before this change (up to commit `e221414`) were released under the MIT license.
