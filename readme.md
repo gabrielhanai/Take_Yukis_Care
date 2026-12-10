@@ -60,6 +60,7 @@ Take Yuki's Care started as a final project idea for Harvard's CS50x and grew in
 
 ## Credits
 
+- Sprites (Yuki and the room items) and the sidewalk image: made by me with [PixelLab](https://www.pixellab.ai)
 - Theme and language icons: [Lucide](https://lucide.dev) (ISC license)
 
 ## License
