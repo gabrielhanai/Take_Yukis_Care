@@ -1,4 +1,5 @@
 import os
+import math
 import re
 import sqlite3
 import uuid
@@ -104,6 +105,7 @@ def init_db():
                 last_feed_ts TEXT DEFAULT NULL,
                 walk_seconds INTEGER DEFAULT 0,
                 day_completed INTEGER DEFAULT 0,
+                day_failed INTEGER DEFAULT 0,
                 PRIMARY KEY (player_id, day_date)
             )
         """)
@@ -121,6 +123,13 @@ def init_db():
                 UNIQUE (player_id, day_date, waste_key)
             )
         """)
+        # Older local databases were created before day_failed existed
+        if conn.pg:
+            conn.execute("ALTER TABLE daily_progress ADD COLUMN IF NOT EXISTS day_failed INTEGER DEFAULT 0")
+        else:
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(daily_progress)").fetchall()}
+            if "day_failed" not in cols:
+                conn.execute("ALTER TABLE daily_progress ADD COLUMN day_failed INTEGER DEFAULT 0")
     _schema_ready = True
 
 
@@ -188,7 +197,8 @@ def get_now(conn):
 
 
 def set_simulated_datetime(conn, target_dt, update_current_date=True):
-    sec = int(round((target_dt - real_now()).total_seconds()))
+    # ceil so the jump never lands a fraction of a second BEFORE the target (the waste would not spawn yet)
+    sec = math.ceil((target_dt - real_now()).total_seconds())
     if update_current_date:
         conn.execute(
             "UPDATE player SET simulated_seconds_offset=?, game_date=? WHERE id=?",
@@ -235,11 +245,14 @@ def ensure_daily_records(conn, day_str, grace_for_past_events=False):
     conn.commit()
 
 
-def restart_current_day_cleanly(conn):
+def restart_current_day_cleanly(conn, forgive_missed):
     """
-    Clears any streak_broken_reason and resets today's failed/overdue tasks
-    so the player can genuinely start a fresh streak today without getting
-    re-trapped in the streak-reset modal.
+    Clears streak_broken_reason so the player is not re-trapped in the streak-reset modal.
+
+    forgive_missed=True (first welcome only): wastes that happened before the player
+    started are counted as done, so joining at 4 PM still allows completing today.
+    forgive_missed=False (after a streak was lost): missed wastes stay missed and the
+    day stays failed, so it cannot be completed and the new streak starts tomorrow.
     """
     now = get_now(conn)
     today_str = now.date().isoformat()
@@ -251,8 +264,13 @@ def restart_current_day_cleanly(conn):
     conn.execute("""
         INSERT INTO daily_progress (player_id, day_date, feed_count, last_feed_ts, walk_seconds, day_completed)
         VALUES (?, ?, 0, NULL, 0, 0)
-        ON CONFLICT (player_id, day_date) DO UPDATE SET day_completed = 0
+        ON CONFLICT (player_id, day_date) DO NOTHING
     """, (g.pid, today_str))
+    if forgive_missed:
+        conn.execute(
+            "UPDATE daily_progress SET day_completed = 0, day_failed = 0 WHERE player_id = ? AND day_date = ?",
+            (g.pid, today_str)
+        )
 
     # If fasting window was what broke the streak, reset last_feed_ts safely so it doesn't re-trigger
     prog = get_progress(conn, today_str)
@@ -264,9 +282,12 @@ def restart_current_day_cleanly(conn):
                 ((now - timedelta(hours=4, minutes=1)).isoformat(), g.pid, today_str)
             )
 
-    ensure_daily_records(conn, today_str, grace_for_past_events=True)
+    ensure_daily_records(conn, today_str, grace_for_past_events=forgive_missed)
+    if not forgive_missed:
+        conn.commit()
+        return
 
-    # Forgive any past/expired waste events from earlier today so a new streak attempt today is viable
+    # Forgive waste events from before the player started, so the first day is still winnable
     for w_key, _, hr, mn, _ in SCHEDULED_WASTES:
         dt = datetime.combine(now.date(), time(hr, mn))
         if now > dt + timedelta(minutes=25):
@@ -285,14 +306,18 @@ def restart_current_day_cleanly(conn):
     conn.commit()
 
 
-def reset_streak(conn, reason):
+def reset_streak(conn, reason, day_str):
+    """Breaks the streak and marks that day as failed: it can no longer count toward a new streak."""
     conn.execute("UPDATE player SET streak = 0, streak_broken_reason = ? WHERE id = ?", (reason, g.pid))
+    conn.execute(
+        "UPDATE daily_progress SET day_failed = 1 WHERE player_id = ? AND day_date = ?", (g.pid, day_str)
+    )
     conn.commit()
 
 
 def check_and_award_day_completion(conn, day_str):
     prog = get_progress(conn, day_str)
-    if not prog or prog["day_completed"] == 1:
+    if not prog or prog["day_completed"] == 1 or prog["day_failed"] == 1:
         return
 
     wastes = [
@@ -363,14 +388,15 @@ def evaluate_game_rules(conn):
                 missing.append(f"cleanings on time ({cleaned_ok}/4)")
             reset_streak(
                 conn,
-                f"Day {stored_date} ended at 00:00 without completing: {', '.join(missing) or 'all daily tasks'}. Your streak has been reset to 0!"
+                f"Day {stored_date} ended at 00:00 without completing: {', '.join(missing) or 'all daily tasks'}. Your streak has been reset to 0!",
+                stored_date
             )
 
         conn.execute("UPDATE player SET game_date = ? WHERE id = ?", (today_str, g.pid))
         conn.execute("""
             INSERT INTO daily_progress (player_id, day_date, feed_count, last_feed_ts, walk_seconds, day_completed)
             VALUES (?, ?, 0, NULL, 0, 0)
-            ON CONFLICT (player_id, day_date) DO UPDATE SET feed_count=0, last_feed_ts=NULL, walk_seconds=0, day_completed=0
+            ON CONFLICT (player_id, day_date) DO UPDATE SET feed_count=0, last_feed_ts=NULL, walk_seconds=0, day_completed=0, day_failed=0
         """, (g.pid, today_str))
         conn.execute("DELETE FROM waste_events WHERE player_id = ? AND day_date = ?", (g.pid, today_str))
         conn.commit()
@@ -389,14 +415,16 @@ def evaluate_game_rules(conn):
             conn.commit()
             reset_streak(
                 conn,
-                f"Yuki's room stayed dirty with {w['waste_type']} (from {spawn_dt.strftime('%H:%M')}) for over 30 minutes!"
+                f"Yuki's room stayed dirty with {w['waste_type']} (from {spawn_dt.strftime('%H:%M')}) for over 30 minutes!",
+                today_str
             )
 
     if 0 < prog["feed_count"] < 3 and prog["last_feed_ts"]:
         if (now - datetime.fromisoformat(prog["last_feed_ts"])).total_seconds() > 8 * 3600:
             reset_streak(
                 conn,
-                "More than 8 hours passed between Yuki's meals! Dogs need regular feeding schedules."
+                "More than 8 hours passed between Yuki's meals! Dogs need regular feeding schedules.",
+                today_str
             )
             conn.execute(
                 "UPDATE daily_progress SET last_feed_ts = ? WHERE player_id = ? AND day_date = ?",
@@ -431,7 +459,7 @@ def reset_day_state_to_real_clock(conn, reset_account=False):
     conn.commit()
     ensure_daily_records(conn, today_str, grace_for_past_events=True)
     conn.execute(
-        "UPDATE daily_progress SET feed_count=0, last_feed_ts=NULL, walk_seconds=0, day_completed=0 WHERE player_id=? AND day_date=?",
+        "UPDATE daily_progress SET feed_count=0, last_feed_ts=NULL, walk_seconds=0, day_completed=0, day_failed=0 WHERE player_id=? AND day_date=?",
         (g.pid, today_str)
     )
 
@@ -571,7 +599,7 @@ def api_welcome():
         was_welcomed = bool(get_player(conn)["welcomed"])
         conn.execute("UPDATE player SET welcomed = 1, child_name = ? WHERE id = ?", (name, g.pid))
         if not was_welcomed:
-            restart_current_day_cleanly(conn)
+            restart_current_day_cleanly(conn, forgive_missed=True)
         conn.commit()
     return jsonify({"ok": True})
 
@@ -580,7 +608,7 @@ def api_welcome():
 def api_dismiss_alert():
     with open_game() as conn:
         # Cleanly acknowledge and reset overdue/failed blockers for today so the modal never re-locks
-        restart_current_day_cleanly(conn)
+        restart_current_day_cleanly(conn, forgive_missed=False)
         evaluate_game_rules(conn)
     return jsonify({"ok": True})
 
