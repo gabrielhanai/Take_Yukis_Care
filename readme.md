@@ -6,7 +6,7 @@ Take Yuki's Care runs on the real clock. Meals, cleaning and walks happen at rea
 
 ## Trailer
 
-[![Watch the trailer](docs/trailer-poster.png)](https://take-yukis-care.vercel.app/trailer.mp4)
+https://github.com/user-attachments/assets/e29bef56-ef0c-4454-8262-accaace4fdc2
 
 *Click the image to watch the 20-second trailer in your browser (made with [Remotion](https://www.remotion.dev)).*
 
